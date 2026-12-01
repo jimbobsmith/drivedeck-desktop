@@ -1,6 +1,7 @@
 import { fail, randomUUID, recordKey, validatePayload } from './protocol.mjs'
 const video = id => ({ videoId: id, title: 'Synced video: ' + id, author: '', authorId: '', published: 0, description: '', viewCount: 0, lengthSeconds: 0, timeWatched: 0, isLive: false, type: 'video' })
-export async function librarySnapshot (models, keys, history) {
+// history is newest first; only the newest `window` videos are offered unless the video is already shared (`known`).
+export async function librarySnapshot (models, keys, history, { window = Infinity, known = new Set() } = {}) {
   const result = {}; const seen = new Set(); const lists = await models.playlists.find()
   for (const row of lists) {
     const watch = row._id === 'watchLater'
@@ -12,18 +13,19 @@ export async function librarySnapshot (models, keys, history) {
   if (!lists.some(row => row._id === 'watchLater')) {
     const p = { kind: 'watch-later', provider: 'youtube', version: 2, id: 'watch-later', items: [] }; result[recordKey(keys, p)] = p
   }
-  for (const row of history) {
-    if (!Number.isSafeInteger(row.timeWatched) || row.timeWatched < 1 || !/^[A-Za-z0-9_-]{11}$/.test(row.videoId)) continue
-    const p = validatePayload({ kind: 'history', provider: 'youtube', version: 2, id: row.videoId, watchedAtMs: row.timeWatched }); result[recordKey(keys, p)] = p
-  }
+  history.forEach((row, index) => {
+    if (!Number.isSafeInteger(row.timeWatched) || row.timeWatched < 1 || !/^[A-Za-z0-9_-]{11}$/.test(row.videoId)) return
+    const p = validatePayload({ kind: 'history', provider: 'youtube', version: 2, id: row.videoId, watchedAtMs: row.timeWatched }); const key = recordKey(keys, p)
+    if (index < window || known.has(key)) result[key] = p
+  })
   return result
 }
-export async function projectLibrary (models, record) {
+export async function projectLibrary (models, record, history = { row: async id => (await models.history.find()).find(row => row.videoId === id), upsert: row => models.history.upsert(row) }) {
   const p = validatePayload(record.payload); const remove = record.operation === 'remove'
   if (p.kind === 'history') {
-    const old = (await models.history.find()).find(row => row.videoId === p.id)
+    const old = await history.row(p.id)
     if (!old && remove) return
-    await models.history.upsert({ ...video(p.id), ...old, timeWatched: remove ? 0 : Math.max(old?.timeWatched ?? 0, p.watchedAtMs) })
+    await history.upsert({ ...video(p.id), ...old, timeWatched: remove ? 0 : Math.max(old?.timeWatched ?? 0, p.watchedAtMs) })
     return
   }
   const watch = p.kind === 'watch-later'; const lists = await models.playlists.find()

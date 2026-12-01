@@ -50,6 +50,8 @@ export class AutoSync {
     if (this.stopped) return
     if (PAUSING.has(code)) { this.paused = true; return }
     if (code === 'client_busy') return this.schedule(this.debounceMs)
+    // A large first upload can meet the service's per-device rate limit; it continues after the limit's minute.
+    if (code === 'sync_rate_limited') return this.schedule(60000)
     if (code === 'offline' || (code && !['synced', 'pending', 'ready'].includes(code))) {
       this.failures += 1
       return this.schedule(Math.min(this.intervalMs * 2 ** this.failures, this.maxBackoffMs))

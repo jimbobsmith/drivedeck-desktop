@@ -7,6 +7,12 @@
     >
       {{ statusText }}
     </p>
+    <p v-if="status.enabled && status.account">
+      {{ status.deviceName ? $t('MediaSync.SignedInAsDevice', { account: status.account, device: status.deviceName }) : $t('MediaSync.SignedInAs', { account: status.account }) }}
+    </p>
+    <p v-if="status.enabled && status.libraryEnabled">
+      {{ status.listsEnabled ? $t('MediaSync.ListsOn') : $t('MediaSync.ListsWaiting') }}
+    </p>
     <template v-if="!status.enabled">
       <h4>{{ $t('MediaSync.SignInTitle') }}</h4>
       <p>{{ $t('MediaSync.SignInHelp') }}</p>
@@ -128,7 +134,7 @@ const code = ref('')
 const label = ref('DD FreeTube')
 const busy = ref(false)
 const statusText = computed(() => {
-  const messages = { invalid_connect_code: t('MediaSync.CodeRejected'), invalid_code: t('MediaSync.CodeInvalid'), invalid_service_address: t('MediaSync.AddressInvalid'), verified_transport_required: t('MediaSync.AddressInvalid'), invalid_device_label: t('MediaSync.DeviceNameInvalid'), rate_limited: t('MediaSync.TooManyAttempts'), device_quota: t('MediaSync.DeviceQuota'), profiles_upgrade_required: t('MediaSync.ProfilesUpgrade'), unsupported_profiles_version: t('MediaSync.ProfilesUpgrade'), profile_not_portable: t('MediaSync.ProfilesLimit'), library_upgrade_required: t('MediaSync.LibraryUpgrade'), playlist_not_portable: t('MediaSync.LibraryLimit'), invalid_playlist_name: t('MediaSync.LibraryLimit'), disconnected: t('MediaSync.Disconnected'), ready: t('MediaSync.Ready'), server_generation_changed: t('MediaSync.Restored'), synced: t('MediaSync.Synced'), pending: t('MediaSync.Pending'), conflict: t('MediaSync.Conflict'), offline: t('MediaSync.Offline'), restored_service: t('MediaSync.Restored') }
+  const messages = { invalid_connect_code: t('MediaSync.CodeRejected'), invalid_code: t('MediaSync.CodeInvalid'), invalid_service_address: t('MediaSync.AddressInvalid'), verified_transport_required: t('MediaSync.AddressInvalid'), invalid_device_label: t('MediaSync.DeviceNameInvalid'), rate_limited: t('MediaSync.TooManyAttempts'), device_quota: t('MediaSync.DeviceQuota'), profiles_upgrade_required: t('MediaSync.ProfilesUpgrade'), unsupported_profiles_version: t('MediaSync.ProfilesUpgrade'), profile_not_portable: t('MediaSync.ProfilesLimit'), library_upgrade_required: t('MediaSync.LibraryUpgrade'), lists_upgrade_required: t('MediaSync.ListsUpgrade'), unsupported_lists_version: t('MediaSync.ListsUpgrade'), outbox_full: t('MediaSync.OutboxFull'), sync_rate_limited: t('MediaSync.SyncRateLimited'), record_quota: t('MediaSync.RecordQuota'), playlist_not_portable: t('MediaSync.LibraryLimit'), invalid_playlist_name: t('MediaSync.LibraryLimit'), disconnected: t('MediaSync.Disconnected'), ready: t('MediaSync.Ready'), server_generation_changed: t('MediaSync.Restored'), synced: t('MediaSync.Synced'), pending: t('MediaSync.Pending'), conflict: t('MediaSync.Conflict'), offline: t('MediaSync.Offline'), restored_service: t('MediaSync.Restored') }
   const base = messages[status.value.code] ?? t('MediaSync.Failed')
   if (!status.value.enabled) return base
   const auto = status.value.autoSync ? t('MediaSync.AutoOn') : t('MediaSync.AutoOff')

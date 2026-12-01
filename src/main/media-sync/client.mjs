@@ -22,41 +22,56 @@ export class Client {
     if (this.state.pending.length >= LIMITS.outbox) fail('outbox_full', 423)
     const key = recordKey(this.keys, payload); const value = structuredClone(payload)
     this.state.local[key] = { payload: value, operation, epoch: payload.kind === 'resume' ? this.state.epoch : 0 }
-    this.state.pending.push({ intentId: randomUUID(), payload: value, operation, epoch: payload.kind === 'resume' ? this.state.epoch : 0, baseRevision: this.state.remote[key]?.revision ?? 0, predecessor: this.state.pending.findLast(p => recordKey(this.keys, p.payload) === key)?.intentId ?? null, wire: null }); this.save()
+    this.state.pending.push({ intentId: randomUUID(), key, payload: value, operation, epoch: payload.kind === 'resume' ? this.state.epoch : 0, baseRevision: this.state.remote[key]?.revision ?? 0, predecessor: this.state.pending.findLast(p => this.keyOf(p) === key)?.intentId ?? null, wire: null }); this.save()
     return key
   }
 
+  // Pending entries carry their record key since #224 (older saved entries do not), so a large outbox is not rehashed per edit.
+  keyOf (entry) { return entry.key ?? (entry.key = recordKey(this.keys, entry.payload)) }
   async request (path, method = 'GET', value) {
-    const response = await fetch(this.baseUrl + path, { method, redirect: 'error', signal: AbortSignal.timeout(5000), headers: { authorization: `Bearer ${this.credential.deviceId}.${this.credential.token}`, 'x-dd-sync-version': '1', ...(this.state.libraryEnabled ? { 'x-dd-sync-library': '2' } : {}), ...(this.state.profilesEnabled ? { 'x-dd-sync-profiles': '1' } : {}), ...(value ? { 'content-type': 'application/json' } : {}) }, body: value ? JSON.stringify(value) : undefined })
+    const response = await fetch(this.baseUrl + path, { method, redirect: 'error', signal: AbortSignal.timeout(5000), headers: { authorization: `Bearer ${this.credential.deviceId}.${this.credential.token}`, 'x-dd-sync-version': '1', ...(this.state.libraryEnabled ? { 'x-dd-sync-library': '2' } : {}), ...(this.state.profilesEnabled ? { 'x-dd-sync-profiles': '1' } : {}), ...(this.state.listsEnabled ? { 'x-dd-sync-lists': '1' } : {}), ...(value ? { 'content-type': 'application/json' } : {}) }, body: value ? JSON.stringify(value) : undefined })
     const chunks = []; let size = 0
     for await (const chunk of response.body) { size += chunk.length; if (size > 1048576) fail('response_too_large'); chunks.push(chunk) }
     let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { fail('invalid_response') }
     if (body.protocol !== 1) fail('unsupported_protocol', 409)
-    if (['library_upgrade_required', 'unsupported_library_version', 'profiles_upgrade_required', 'unsupported_profiles_version'].includes(body.code)) fail(body.code, 409)
+    if (['library_upgrade_required', 'unsupported_library_version', 'profiles_upgrade_required', 'unsupported_profiles_version', 'lists_upgrade_required', 'unsupported_lists_version'].includes(body.code)) fail(body.code, 409)
     if (body.code === 'server_generation_changed') { this.state.blocked = true; this.save(); fail('server_generation_changed', 409) }
     return { status: response.status, body }
   }
 
+  // Acknowledged writes are saved in batches: the whole client state is one row, so saving after every
+  // receipt made a first upload of thousands of records quadratic. A crash before a batch is saved resends
+  // the same mutation IDs and wire bytes; the service answers them from its receipts without applying twice.
   async flush () {
     if (this.busy) fail('client_busy', 409); if (this.state.blocked) fail('resnapshot_required', 409)
-    this.busy = true
+    this.busy = true; let unsaved = 0; let savedAt = Date.now()
+    const persist = (force = false) => { if (unsaved && (force || unsaved >= 50 || Date.now() - savedAt >= 1000)) { this.save(); unsaved = 0; savedAt = Date.now() } }
     try {
       while (this.state.pending.length) {
-        const entry = this.state.pending[0]; const key = recordKey(this.keys, entry.payload)
+        const entry = this.state.pending[0]; const key = this.keyOf(entry)
         if (this.state.conflicts[key]) return { pending: this.state.pending.length, conflict: true }
-        if (!entry.wire) { entry.wire = seal(this.keys, this.credential.ownerId, { serverGeneration: this.state.generation, mutationId: entry.intentId, operation: entry.operation, baseRevision: entry.baseRevision ?? (this.state.remote[key]?.revision ?? 0), resumeEpoch: entry.epoch }, entry.payload); this.save() }
+        if (!entry.wire) { entry.wire = seal(this.keys, this.credential.ownerId, { serverGeneration: this.state.generation, mutationId: entry.intentId, operation: entry.operation, baseRevision: entry.baseRevision ?? (this.state.remote[key]?.revision ?? 0), resumeEpoch: entry.epoch }, entry.payload); this.save(); unsaved = 0 }
         let result
         try { result = await this.request('/v1/mutations', 'POST', entry.wire) } catch (error) { if (error instanceof SyncError) throw error; return { pending: this.state.pending.length, offline: true } }
-        if (result.status === 409) { this.state.conflicts[key] = { revision: result.body.revision, code: result.body.code }; this.save(); return { pending: this.state.pending.length, conflict: true } }
-        if (result.status !== 200) fail(result.status === 401 ? 'unauthorized' : result.status === 429 ? 'rate_limited' : 'sync_rejected', result.status)
+        if (result.status === 409) { this.state.conflicts[key] = { revision: result.body.revision, code: result.body.code }; this.save(); unsaved = 0; return { pending: this.state.pending.length, conflict: true } }
+        if (result.status === 429) return { pending: this.state.pending.length, offline: true, code: 'rate_limited' }
+        if (result.status !== 200) fail(result.status === 401 ? 'unauthorized' : 'sync_rejected', result.status)
         if (!integer(result.body.revision) || result.body.serverGeneration !== this.state.generation) fail('invalid_receipt')
         this.state.remote[key] = { revision: result.body.revision, payload: entry.payload, operation: entry.operation, epoch: entry.epoch }
         this.state.pending.shift()
         for (const next of this.state.pending) if (next.predecessor === entry.intentId) { next.baseRevision = result.body.revision; next.predecessor = null }
-        this.save()
+        unsaved += 1; persist()
       }
       return { pending: 0 }
-    } finally { this.busy = false }
+    } finally { persist(true); this.busy = false }
+  }
+
+  /** The account and device name this credential belongs to, or null when the service does not say (older services). */
+  async account () {
+    const result = await this.request('/v1/account')
+    if (result.status === 404) return null
+    if (result.status !== 200 || (result.body.account !== null && typeof result.body.account !== 'string') || (result.body.device !== null && typeof result.body.device !== 'string')) fail(result.status === 401 ? 'unauthorized' : 'invalid_response', result.status)
+    return { account: result.body.account, device: result.body.device }
   }
 
   async pull ({ pageSize = LIMITS.page } = {}) {
@@ -78,7 +93,7 @@ export class Client {
           next.epoch = r.resumeEpoch; next.pending = next.pending.filter(p => p.payload.kind !== 'resume' || p.epoch >= next.epoch)
           for (const map of [next.local, next.remote]) for (const [key, record] of Object.entries(map)) if (record.payload.kind === 'resume' && record.epoch < next.epoch) { delete map[key]; delete next.conflicts[key] }
         }
-        let last = next.cursor
+        let last = next.cursor; const pendingKeys = new Set(next.pending.map(p => this.keyOf(p)))
         for (const change of r.changes) {
           if (!integer(change.sequence) || change.sequence <= last || change.sequence > r.cursor) fail('invalid_change_order'); last = change.sequence
           if (change.kind === 'reset' && change.mutation === null) continue
@@ -87,7 +102,7 @@ export class Client {
           if (payload.kind === 'resume' && m.resumeEpoch < next.epoch) continue
           if ((next.remote[m.recordKey]?.revision ?? 0) >= change.sequence) continue
           const record = { payload, operation: m.operation, epoch: m.resumeEpoch, revision: change.sequence }; next.remote[m.recordKey] = record
-          if (!next.pending.some(p => recordKey(this.keys, p.payload) === m.recordKey)) next.local[m.recordKey] = record
+          if (!pendingKeys.has(m.recordKey)) next.local[m.recordKey] = record
         }
         if (r.cursor !== last && r.changes.length) fail('invalid_page_cursor')
         if (!r.changes.length && r.cursor !== r.watermark) fail('nonadvancing_page')
@@ -103,8 +118,8 @@ export class Client {
   resolve (key, choice) {
     const conflict = this.state.conflicts[key]; const remote = this.state.remote[key]
     if (!conflict || !remote || remote.revision < conflict.revision || !['keep-local', 'use-remote'].includes(choice)) fail('pull_before_resolution')
-    const local = this.state.local[key]; this.state.pending = this.state.pending.filter(p => recordKey(this.keys, p.payload) !== key); delete this.state.conflicts[key]
-    if (choice === 'use-remote') { this.state.local[key] = structuredClone(remote); this.save() } else { const epoch = local.payload.kind === 'resume' ? this.state.epoch : 0; this.state.local[key] = { ...local, epoch }; this.state.pending.push({ intentId: randomUUID(), payload: local.payload, operation: local.operation, epoch, baseRevision: remote.revision, predecessor: null, wire: null }); this.save() }
+    const local = this.state.local[key]; this.state.pending = this.state.pending.filter(p => this.keyOf(p) !== key); delete this.state.conflicts[key]
+    if (choice === 'use-remote') { this.state.local[key] = structuredClone(remote); this.save() } else { const epoch = local.payload.kind === 'resume' ? this.state.epoch : 0; this.state.local[key] = { ...local, epoch }; this.state.pending.push({ intentId: randomUUID(), key, payload: local.payload, operation: local.operation, epoch, baseRevision: remote.revision, predecessor: null, wire: null }); this.save() }
   }
 
   values (kind) { return Object.values(this.state.local).filter(r => r.payload.kind === kind && r.operation === 'put').map(r => structuredClone(r.payload)) }

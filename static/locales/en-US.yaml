@@ -1286,11 +1286,19 @@ MediaSync:
   EnableLibrary: Include playlists, Watch Later and history
   LibraryConfirm: 'Also sync playlist names, ordered YouTube videos (up to 200 per list), Watch Later and latest per-video watch times? Update and opt in every connected client. Same-named lists stay separate. Disconnect to stop syncing; existing remote copies remain.'
   LibraryUpgrade: Update the service and every client, then enable playlists, Watch Later and history on this device.
+  SignedInAs: 'Signed in as {account}.'
+  SignedInAsDevice: 'Signed in as {account}. This computer is "{device}".'
+  ListsOn: Search history, hidden channels and blocked words sync too.
+  ListsWaiting: Search history, hidden channels and blocked words will sync once the sync service is updated.
+  ListsUpgrade: Another device shares search history and hidden channels. Update this app and the sync service; local data and pending changes are kept.
+  SyncRateLimited: Sending a large library. Sync continues automatically in a minute.
+  OutboxFull: Too many changes are waiting to be sent. Let sync catch up, then try again.
+  RecordQuota: Your library has reached the sync service's item limit. Nothing was lost locally.
   LibraryLimit: A playlist cannot sync. Lists must contain at most 200 YouTube videos and a nonempty name of at most 160 UTF-8 bytes. Nothing was truncated.
   Title: Personal media sync
-  Description: Optional sync of YouTube subscriptions, playlists, watch history and resume positions with your self-hosted service, automatically in the background. Playback stays local.
+  Description: Optional sync of YouTube subscriptions, profiles, playlists, watch history, resume positions, search history, hidden channels and blocked words with your self-hosted service, automatically in the background. Playback stays local.
   SignInTitle: Sign in with a code
-  SignInHelp: In your sync portal, select Connect a device. Enter the service address and the one-time code it shows. The code works once and expires after 10 minutes. Signing in also syncs playlists, Watch Later, watch history and subscription profiles, and syncs automatically in the background.
+  SignInHelp: In your sync portal, select Connect a device. Enter the service address and the one-time code it shows. The code works once and expires after 10 minutes. Signing in also syncs playlists, Watch Later, watch history, subscription profiles, search history, hidden channels and blocked words, and syncs automatically in the background.
   Address: Service address
   Code: Connect code
   DeviceName: Device name
