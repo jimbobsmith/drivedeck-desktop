@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
-export const LIMITS = Object.freeze({ bodyBytes: 16384, ciphertextBytes: 4096, page: 100, records: 5000, changes: 10000, receipts: 20000, devices: 16, owners: 8, outbox: 1000, requestsPerMinute: 120, rateBuckets: 1024 })
+export const LIMITS = Object.freeze({ bodyBytes: 16384, ciphertextBytes: 4096, page: 100, records: 50000, changes: 100000, receipts: 20000, devices: 16, owners: 32, outbox: 20000, requestsPerMinute: 120, deviceRequestsPerMinute: 6000, rateBuckets: 1024 })
 export class SyncError extends Error { constructor (code, status = 400) { super(code); this.code = code; this.status = status } }
 export const fail = (code, status = 400) => { throw new SyncError(code, status) }
 export const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
@@ -17,7 +17,7 @@ export function validateMutation (value) {
   const fields = ['protocol', 'serverGeneration', 'mutationId', 'recordKey', 'kind', 'operation', 'baseRevision', 'resumeEpoch', 'envelope']
   exact(value, fields)
   if (value.protocol !== 1) fail('unsupported_protocol', 409)
-  if (!uuid(value.serverGeneration) || !uuid(value.mutationId) || typeof value.recordKey !== 'string' || !/^[a-f0-9]{64}$/.test(value.recordKey) || !['subscription', 'resume', 'profile', 'profile-member', ...LIBRARY_KINDS].includes(value.kind) || !['put', 'remove'].includes(value.operation) || !integer(value.baseRevision) || !integer(value.resumeEpoch)) fail('invalid_mutation')
+  if (!uuid(value.serverGeneration) || !uuid(value.mutationId) || typeof value.recordKey !== 'string' || !/^[a-f0-9]{64}$/.test(value.recordKey) || !['subscription', 'resume', 'profile', 'profile-member', ...LIBRARY_KINDS, ...LIST_KINDS].includes(value.kind) || !['put', 'remove'].includes(value.operation) || !integer(value.baseRevision) || !integer(value.resumeEpoch)) fail('invalid_mutation')
   if (value.kind === 'watch-later' && value.operation !== 'put') fail('watch_later_clear_with_empty_list')
   exact(value.envelope, ['keyEpoch', 'nonce', 'ciphertext'])
   if (value.envelope.keyEpoch !== 1) fail('unsupported_key_epoch', 409)
@@ -26,7 +26,19 @@ export function validateMutation (value) {
 }
 export const LIBRARY_KINDS = Object.freeze(['playlist', 'watch-later', 'history'])
 export const isLibrary = kind => LIBRARY_KINDS.includes(kind)
+// Personal lists (version 4, x-dd-sync-lists: 1): search history, hidden channels by ID or name, blocked title words.
+export const LIST_KINDS = Object.freeze(['search', 'hidden-channel', 'hidden-name', 'blocked-word'])
+export const isList = kind => LIST_KINDS.includes(kind)
+// Nonempty and already trimmed (or empty when allowed), at most `bytes` UTF-8 bytes, no control characters or lone surrogates.
+export const listText = (value, bytes, empty = false) => typeof value === 'string' && (empty ? value === '' || value === value.trim() : !!value.trim() && value === value.trim()) && Buffer.byteLength(value, 'utf8') <= bytes && ![...value].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 || (c.codePointAt(0) >= 0xD800 && c.codePointAt(0) <= 0xDFFF))
+function validateList (value) {
+  exact(value, value.kind === 'search' ? ['kind', 'provider', 'version', 'id', 'searchedAtMs'] : value.kind === 'hidden-channel' ? ['kind', 'provider', 'version', 'id', 'name'] : ['kind', 'provider', 'version', 'id'])
+  if (value.version !== 4 || value.provider !== 'youtube') fail('unsupported_lists_version')
+  if (value.kind === 'search') { if (!listText(value.id, 200) || !integer(value.searchedAtMs) || value.searchedAtMs < 1 || value.searchedAtMs > 8640000000000000) fail('invalid_search') } else if (value.kind === 'hidden-channel') { if (typeof value.id !== 'string' || !/^UC[A-Za-z0-9_-]{22}$/.test(value.id) || !listText(value.name, 160, true)) fail('invalid_hidden_channel') } else if (!listText(value.id, 160)) fail('invalid_list_entry')
+  return value
+}
 export function validatePayload (value) {
+  if (isList(value?.kind)) return validateList(value)
   if (value?.kind === 'profile' || value?.kind === 'profile-member') {
     if (value.kind === 'profile-member') {
       exact(value, ['kind', 'provider', 'version', 'id', 'profileId', 'channelId'])

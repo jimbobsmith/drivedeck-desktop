@@ -7,7 +7,7 @@ import { AutoSync } from './auto-sync.mjs'
 import { hydrateHistory } from './hydrate.mjs'
 import { unprotect, validateConfig } from './enrollment.mjs'
 import { connectWithCode } from './connect.mjs'
-import { fail, SyncError } from './protocol.mjs'
+import { fail, LIMITS, SyncError } from './protocol.mjs'
 // No renderer receives enrollment tokens or library keys. Automatic sync (auto-sync.mjs) runs in the main process.
 export function installMediaSync (models, allowed, channels, events) {
   let importer; let importPreview; let instance; let errorCode; let busy = false; let chain = Promise.resolve()
@@ -22,13 +22,18 @@ export function installMediaSync (models, allowed, channels, events) {
   }
   const auto = new AutoSync({ run: autoRun, enabled: () => { try { return get()?.autoSyncEnabled() ?? false } catch { return false } } })
   const requireVault = () => { if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) fail('os_secret_store_unavailable') }
-  const changed = async () => {
+  const changed = async (touched = null) => {
     const history = await models.history.find(); const profiles = await models.profiles.find(); const playlists = await models.playlists.find()
+    // Lists received from other devices (#224): the settings they live in and the search history.
+    const settings = touched?.settings?.size ? (await models.settings.find()).filter(row => touched.settings.has(row._id)) : []
+    const searches = touched?.searchHistory ? await models.searchHistory.find() : null
     for (const w of BrowserWindow.getAllWindows()) {
       if (!allowed(w.webContents.getURL())) continue
       w.webContents.send(channels.SYNC_HISTORY, { event: events.GENERAL.OVERWRITE, data: history })
       w.webContents.send(channels.SYNC_PLAYLISTS, { event: events.GENERAL.OVERWRITE, data: playlists })
       w.webContents.send(channels.SYNC_PROFILES, { event: events.GENERAL.OVERWRITE, data: profiles })
+      for (const row of settings) w.webContents.send(channels.SYNC_SETTINGS, { event: events.GENERAL.UPSERT, data: { _id: row._id, value: row.value } })
+      if (searches) w.webContents.send(channels.SYNC_SEARCH_HISTORY, { event: events.GENERAL.OVERWRITE, data: searches })
     }
   }
   // Titles for items that arrived as bare IDs. Skipped when the user chose Invidious, so YouTube is not contacted directly.
@@ -128,10 +133,10 @@ export function installMediaSync (models, allowed, channels, events) {
         if (!importPreview) throw Error('preview_required')
         let current; try { current = get() } catch { errorCode = 'local_sync_error' }
         const needed = Object.values(importPreview.summary.counts).reduce((a, b) => a + b, 0)
-        if (current && current.client.state.pending.length + needed > 1000) throw Error('outbox_full')
-        const result = await importer.apply(importPreview.records, 1000 - (current?.client.state.pending.length ?? 0)); importPreview = undefined; await changed(); return { done: true, ...result }
+        if (current && current.client.state.pending.length + needed > LIMITS.outbox) throw Error('outbox_full')
+        const result = await importer.apply(importPreview.records, LIMITS.outbox - (current?.client.state.pending.length ?? 0)); importPreview = undefined; await changed(); return { done: true, ...result }
       }
-      if (action === 'resume') { let current; try { current = get() } catch { errorCode = 'local_sync_error' }; const result = await importer.resume(1000 - (current?.client.state.pending.length ?? 0)); await changed(); return { done: true, ...result } }
+      if (action === 'resume') { let current; try { current = get() } catch { errorCode = 'local_sync_error' }; const result = await importer.resume(LIMITS.outbox - (current?.client.state.pending.length ?? 0)); await changed(); return { done: true, ...result } }
       if (action === 'discard') { importer.discard(); return { canceled: true } }
       return { code: 'invalid_action' }
     } catch (error) { return { code: ['import_file_limit', 'import_change_limit', 'outbox_full', 'preview_required', 'unfinished_import', 'import_recovery_review_required', 'existing_collection_not_portable'].includes(error.message) ? error.message : 'invalid_import_file', pending: importer.pending() } }

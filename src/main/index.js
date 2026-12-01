@@ -1704,7 +1704,10 @@ function runApp() {
   // *********** //
 
   // Settings
-  ipcMain.handle(IpcChannels.DB_SETTINGS, async (event, { action, data }) => {
+  // Installed before the settings handler: hidden channels and blocked words live in settings (#224).
+  const mediaSync = installMediaSync(baseHandlers, isFreeTubeUrl, IpcChannels, SyncEvents)
+
+  ipcMain.handle(IpcChannels.DB_SETTINGS, mediaSync.wrap(async (event, { action, data }) => {
     if (!isFreeTubeUrl(event.senderFrame.url)) {
       return
     }
@@ -1765,10 +1768,9 @@ function runApp() {
       if (typeof err === 'string') throw err
       else throw err.toString()
     }
-  })
+  }))
 
   // *********** //
-  const mediaSync = installMediaSync(baseHandlers, isFreeTubeUrl, IpcChannels, SyncEvents)
 
   // History
   ipcMain.handle(IpcChannels.DB_HISTORY, mediaSync.wrap(async (event, { action, data }) => {
@@ -2042,7 +2044,7 @@ function runApp() {
 
   // ************** //
   // Search History
-  ipcMain.handle(IpcChannels.DB_SEARCH_HISTORY, async (event, { action, data }) => {
+  ipcMain.handle(IpcChannels.DB_SEARCH_HISTORY, mediaSync.wrap(async (event, { action, data }) => {
     if (!isFreeTubeUrl(event.senderFrame.url)) {
       return
     }
@@ -2096,7 +2098,7 @@ function runApp() {
       if (typeof err === 'string') throw err
       else throw err.toString()
     }
-  })
+  }))
 
   // *********** //
   // Profiles
