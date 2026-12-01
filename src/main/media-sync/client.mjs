@@ -39,18 +39,25 @@ export class Client {
     return { status: response.status, body }
   }
 
-  // Acknowledged writes are saved in batches: the whole client state is one row, so saving after every
-  // receipt made a first upload of thousands of records quadratic. A crash before a batch is saved resends
-  // the same mutation IDs and wire bytes; the service answers them from its receipts without applying twice.
+  seal (entry) { entry.wire = seal(this.keys, this.credential.ownerId, { serverGeneration: this.state.generation, mutationId: entry.intentId, operation: entry.operation, baseRevision: entry.baseRevision ?? (this.state.remote[this.keyOf(entry)]?.revision ?? 0), resumeEpoch: entry.epoch }, entry.payload) }
+
+  // The whole client state is one row, so saving per record made a first upload of thousands of records quadratic.
+  // Every change is sealed and saved before it is sent (all new ones in one save), so a retry sends the same
+  // mutation ID and bytes and the service answers it from its receipt. Receipts are then saved in batches: a crash
+  // before a batch is saved just resends those changes. A change that follows an unacknowledged change to the same
+  // record is sealed once that one is acknowledged, with its revision.
   async flush () {
     if (this.busy) fail('client_busy', 409); if (this.state.blocked) fail('resnapshot_required', 409)
     this.busy = true; let unsaved = 0; let savedAt = Date.now()
     const persist = (force = false) => { if (unsaved && (force || unsaved >= 50 || Date.now() - savedAt >= 1000)) { this.save(); unsaved = 0; savedAt = Date.now() } }
     try {
+      const fresh = this.state.pending.filter(entry => !entry.wire && !entry.predecessor)
+      if (fresh.length) { for (const entry of fresh) this.seal(entry); this.save() }
+      const successor = new Map(this.state.pending.filter(entry => entry.predecessor).map(entry => [entry.predecessor, entry]))
       while (this.state.pending.length) {
         const entry = this.state.pending[0]; const key = this.keyOf(entry)
         if (this.state.conflicts[key]) return { pending: this.state.pending.length, conflict: true }
-        if (!entry.wire) { entry.wire = seal(this.keys, this.credential.ownerId, { serverGeneration: this.state.generation, mutationId: entry.intentId, operation: entry.operation, baseRevision: entry.baseRevision ?? (this.state.remote[key]?.revision ?? 0), resumeEpoch: entry.epoch }, entry.payload); this.save(); unsaved = 0 }
+        if (!entry.wire) { this.seal(entry); this.save(); unsaved = 0; savedAt = Date.now() }
         let result
         try { result = await this.request('/v1/mutations', 'POST', entry.wire) } catch (error) { if (error instanceof SyncError) throw error; return { pending: this.state.pending.length, offline: true } }
         if (result.status === 409) { this.state.conflicts[key] = { revision: result.body.revision, code: result.body.code }; this.save(); unsaved = 0; return { pending: this.state.pending.length, conflict: true } }
@@ -59,7 +66,7 @@ export class Client {
         if (!integer(result.body.revision) || result.body.serverGeneration !== this.state.generation) fail('invalid_receipt')
         this.state.remote[key] = { revision: result.body.revision, payload: entry.payload, operation: entry.operation, epoch: entry.epoch }
         this.state.pending.shift()
-        for (const next of this.state.pending) if (next.predecessor === entry.intentId) { next.baseRevision = result.body.revision; next.predecessor = null }
+        const next = successor.get(entry.intentId); if (next) { next.baseRevision = result.body.revision; next.predecessor = null }
         unsaved += 1; persist()
       }
       return { pending: 0 }

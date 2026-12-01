@@ -76,8 +76,9 @@ export class AppSync {
     // Adopt successfully projected values without echoing them back to the service.
     const after = await this.snapshot()
     for (const [key, record] of Object.entries(journal.target)) {
-      // History represents the latest observation, so an older imported event cannot erase a later local view.
-      if (projected.has(key) && record.operation === 'put' && record.payload.kind === 'history' && after[key]?.watchedAtMs > record.payload.watchedAtMs) {
+      // History and searches keep the latest time, so an older received time cannot erase a later local one; the newer
+      // time is sent back so every device and the service converge on it.
+      if (projected.has(key) && record.operation === 'put' && ((record.payload.kind === 'history' && after[key]?.watchedAtMs > record.payload.watchedAtMs) || (record.payload.kind === 'search' && after[key]?.searchedAtMs > record.payload.searchedAtMs))) {
         c.edit(after[key]); c.state.baseline[key] = after[key]
       } else if (same(after[key], record.operation === 'put' ? record.payload : undefined)) {
         if (after[key]) c.state.baseline[key] = after[key]; else delete c.state.baseline[key]

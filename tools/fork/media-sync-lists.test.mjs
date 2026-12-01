@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { AppSync, HISTORY_WINDOW } from '../../src/main/media-sync/app-sync.mjs'
 import { listSnapshot, projectList, SEARCH_WINDOW } from '../../src/main/media-sync/lists.mjs'
-import { generateKeys, randomUUID, recordKey, validatePayload } from '../../src/main/media-sync/protocol.mjs'
+import { generateKeys, open, randomUUID, recordKey, validatePayload } from '../../src/main/media-sync/protocol.mjs'
 const scratch = process.platform === 'win32' ? 'D:/tmp/dd' : tmpdir(); mkdirSync(scratch, { recursive: true })
 const directory = mkdtempSync(join(scratch, 'freetube-lists-test-'))
 process.chdir(directory); delete process.env.IS_ELECTRON_MAIN
@@ -111,4 +111,29 @@ test('account answers and personal lists switch on together with a service that 
   assert.deepEqual([app.status().listsEnabled, app.status().account, app.status().deviceName], [true, 'jr', 'DD FreeTube on MSI'])
   app.client.account = async () => { const error = new Error('down'); error.name = 'TypeError'; throw error }
   app.client.state.accountCheckedAt = 0; await app.checkAccount(); assert.equal(app.status().account, 'jr')
+})
+
+test('a first upload seals new changes in one save and saves receipts in batches, keeping predecessor revisions', async t => {
+  await reset(); const app = new AppSync(join(directory, randomUUID() + '.sqlite'), config(), models); t.after(() => app.close())
+  const c = app.client; const save = c.save.bind(c); let saves = 0; c.save = () => { saves += 1; save() }
+  const capture = c.save; c.save = () => {}
+  for (let n = 0; n < 500; n++) c.edit({ kind: 'history', provider: 'youtube', version: 2, id: video(n), watchedAtMs: 1700000000000 + n })
+  const first = { kind: 'blocked-word', provider: 'youtube', version: 4, id: 'spoiler' }; c.edit(first); c.edit(first, 'remove')
+  c.save = capture; saves = 0
+  let revision = 0; const sent = []
+  c.request = async (path, method, wire) => { sent.push(open(c.keys, c.credential.ownerId, wire) && wire); return { status: 200, body: { protocol: 1, serverGeneration: c.state.generation, revision: ++revision } } }
+  assert.deepEqual(await c.flush(), { pending: 0 })
+  assert.ok(saves <= 1 + 1 + Math.ceil(502 / 50) + 2, `saved ${saves} times`)
+  // The removal waited for the put to the same record and was sealed on top of its revision.
+  assert.equal(sent.at(-1).operation, 'remove'); assert.equal(sent.at(-1).baseRevision, 501)
+})
+
+test('a received search older than the local one sends the newer time back', async t => {
+  await reset(); const app = new AppSync(join(directory, randomUUID() + '.sqlite'), config(), models); t.after(() => app.close())
+  const c = app.client; c.state.listsEnabled = true
+  await models.searchHistory.upsert({ _id: 'cats', lastUpdatedAt: 5000 })
+  const older = { kind: 'search', provider: 'youtube', version: 4, id: 'cats', searchedAtMs: 1000 }; const key = recordKey(c.keys, older)
+  c.state.projection = { before: {}, basis: {}, target: { [key]: { payload: older, operation: 'put' } } }
+  await app.recover()
+  assert.deepEqual(c.state.pending.map(p => [p.operation, p.payload.kind, p.payload.searchedAtMs]), [['put', 'search', 5000]])
 })

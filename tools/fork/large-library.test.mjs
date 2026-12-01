@@ -5,12 +5,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { mkdirSync, mkdtempSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { AppSync } from '../../src/main/media-sync/app-sync.mjs'
 import { generateKeys } from '../../src/main/media-sync/protocol.mjs'
-const platform = process.env.DD_PLATFORM_DIR
+// Resolved before the test changes directory, so a relative checkout path works.
+const platform = process.env.DD_PLATFORM_DIR && resolve(process.env.DD_PLATFORM_DIR)
 const scratch = process.platform === 'win32' ? 'D:/tmp/dd' : tmpdir(); mkdirSync(scratch, { recursive: true })
 const directory = mkdtempSync(join(scratch, 'freetube-large-library-'))
 process.chdir(directory); delete process.env.IS_ELECTRON_MAIN
