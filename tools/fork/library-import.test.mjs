@@ -129,3 +129,24 @@ test('commit recalculates available sync outbox capacity before any local write'
  const importer=await fixture(t),parsed=await parseExportText(JSON.stringify({_id:'allChannels',subscriptions:[{id:channel}]}));
  await assert.rejects(importer.apply(parsed.records,0),/outbox_full/);assert.equal(importer.pending(),false);assert.deepEqual(await models.profiles.find(),[]);
 });
+
+test('a real-size FreeTube library imports in one confirmation, without per-video journal rewrites (#40)',async t=>{
+ const importer=await fixture(t),vid=n=>'v'+String(n).padStart(10,'0'),ch=n=>'UC'+String(n).padStart(22,'0');
+ const subs=await parseExportText(JSON.stringify({_id:'allChannels',name:'All Channels',bgColor:'#000000',textColor:'#FFFFFF',subscriptions:Array.from({length:400},(_,n)=>({id:ch(n),name:'Channel '+n,thumbnail:''}))}));
+ const group=await parseExportText(JSON.stringify({_id:'news',name:'News',bgColor:'#112233',textColor:'#FFFFFF',subscriptions:Array.from({length:50},(_,n)=>({id:ch(n)}))}));
+ const history=await parseExportText(Array.from({length:6000},(_,n)=>JSON.stringify({videoId:vid(n),title:'Video '+n,timeWatched:1_700_000_000_000+n,watchProgress:n%10===0?120+n:0})).join('\n'));
+ assert.equal(history.counts.history,6000);assert.equal(history.counts.resume,600,'positions of 0 are not imported');
+ const preview=await importer.preview([subs,group,history]);assert.equal(preview.summary.counts.history,6000);
+ const started=Date.now();await importer.apply(preview.records);const seconds=(Date.now()-started)/1000;
+ t.diagnostic(`imported ${Object.values(preview.summary.counts).reduce((a,b)=>a+b,0)} changes in ${seconds} s`);
+ assert.equal(importer.pending(),false);
+ const rows=await models.history.find();assert.equal(rows.length,6000);assert.equal(rows.filter(r=>r.watchProgress>0).length,600);
+ assert.equal((await models.profiles.find()).find(p=>p._id==='allChannels').subscriptions.length,400);
+ assert.equal((await models.profiles.find()).find(p=>p.name==='News').subscriptions.length,50);
+ assert.deepEqual((await importer.preview([subs,group,history])).summary.counts,{},'a second import changes nothing');
+});
+test('an unfinished version 2 journal from an older build still resumes',async t=>{
+ const importer=await fixture(t),parsed=await parseExportText(JSON.stringify({_id:'allChannels',subscriptions:[{id:channel}]}));
+ importer.db.prepare('INSERT INTO import_journal VALUES(1,?)').run(JSON.stringify({version:2,records:parsed.records,applied:[],inFlight:null}));
+ await importer.resume();assert.equal(importer.pending(),false);assert.equal((await models.profiles.find()).find(p=>p._id==='allChannels').subscriptions[0].id,channel);
+});

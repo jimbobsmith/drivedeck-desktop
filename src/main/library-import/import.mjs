@@ -1,7 +1,8 @@
 // Source-derived, local-only library parsing. No provider requests or account settings.
 import { validatePayload, fail } from './shared.mjs'
 export const MAX_IMPORT_BYTES = 64 * 1024 * 1024
-export const MAX_IMPORT_RECORDS = 5000
+// Same as the sync service's record limit per library (platform #224).
+export const MAX_IMPORT_RECORDS = 50000
 const channelId = /^UC[A-Za-z0-9_-]{22}$/
 const videoId = /^[A-Za-z0-9_-]{11}$/
 const encoder = new TextEncoder()
@@ -213,7 +214,7 @@ export async function parseExportText (text) {
       if (
         typeof row.watchProgress === 'number' &&
         Number.isFinite(row.watchProgress) &&
-        row.watchProgress >= 0
+        row.watchProgress > 0
       ) {
         add(
           payload('resume', id, {
@@ -273,7 +274,10 @@ export function mergeImport (existing, imported) {
       map.set(key, next)
     } else retained++
   }
-  if (map.size > MAX_IMPORT_RECORDS) fail('import_record_limit')
+  // Positions of 0 already on this device are never shared, so they do not count.
+  let size = 0
+  for (const p of map.values()) if (p.kind !== 'resume' || p.positionMs > 0) size++
+  if (size > MAX_IMPORT_RECORDS) fail('import_record_limit')
   return { changes, retained, counts: countRecords(changes) }
 }
 export const BACKUP_COLUMNS = Object.freeze({
@@ -357,7 +361,9 @@ export async function parsePipePipeTables (
   }
   for (const row of list(tables.stream_state ?? [])) {
     const id = streams.get(row.stream_id)
-    if (id && Number.isSafeInteger(row.progress_time) && row.progress_time >= 0) {
+    // A saved position of 0 says nothing to restore; sync only shares positions above 0.
+    if (id && row.progress_time === 0) continue
+    if (id && Number.isSafeInteger(row.progress_time) && row.progress_time > 0) {
       add(
         payload('resume', id, {
           positionMs: row.progress_time,
