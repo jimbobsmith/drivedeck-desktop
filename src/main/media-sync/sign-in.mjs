@@ -76,6 +76,16 @@ export async function signInWithPassword ({ address, username, password, label }
   const { master, authenticator } = await signInSecrets(user, password)
   const answer = await request(origin, 'POST', '/v1/sign-in', { data: { protocol: 1, username: user, authenticator, label: name } })
   const credential = answer.credential; const token = `${credential?.deviceId}.${credential?.token}`
+  try {
+    return await finishSignIn(origin, token, master, credential, answer)
+  } catch (error) {
+    // The device exists but cannot sync: sign it out, so a failed attempt leaves no working credential.
+    await request(origin, 'DELETE', '/v1/device', { token }).catch(() => {})
+    throw error
+  }
+}
+
+async function finishSignIn (origin, token, master, credential, answer) {
   let info = answer
   if (info.account?.mustChangePassword) fail('password_change_required')
   let accountKey
@@ -91,15 +101,26 @@ export async function signInWithPassword ({ address, username, password, label }
       accountKey = unwrapAccountKey(master, info.account.id, info.account.wrappedAccountKey)
     }
   }
+  const open = vault => {
+    const keys = openVault(accountKey, credential.ownerId, vault.wrapped)
+    if (keyFingerprint(keys) !== vault.fingerprint) fail('vault_unreadable')
+    return keys
+  }
   let keys
-  if (info.vault) {
-    keys = openVault(accountKey, credential.ownerId, info.vault.wrapped)
-    if (keyFingerprint(keys) !== info.vault.fingerprint) fail('vault_unreadable')
-  } else if (!info.keyFingerprint && !info.hasRecords) {
+  if (info.vault) keys = open(info.vault)
+  else if (!info.keyFingerprint && !info.hasRecords) {
     // A new, empty library: its keys are made here and stored sealed before anything syncs.
     const fresh = { encryptionKey: randomBytes(32).toString('base64url'), routingKey: randomBytes(32).toString('base64url') }
-    await request(origin, 'PUT', '/v1/vault', { token, data: { protocol: 1, vault: { v: 1, fingerprint: keyFingerprint(fresh), wrapped: sealVault(accountKey, credential.ownerId, fresh) }, replaces: null } })
-    keys = fresh
+    try {
+      await request(origin, 'PUT', '/v1/vault', { token, data: { protocol: 1, vault: { v: 1, fingerprint: keyFingerprint(fresh), wrapped: sealVault(accountKey, credential.ownerId, fresh) }, replaces: null } })
+      keys = fresh
+    } catch (error) {
+      // Another device stored its vault first: use that one.
+      if (!(error instanceof SyncError) || error.code !== 'vault_changed') throw error
+      info = await request(origin, 'GET', '/v1/vault', { token })
+      if (!info.vault) throw error
+      keys = open(info.vault)
+    }
   } else fail('library_needs_unlock')
   try {
     return validateConfig({ schema: 'drivedeck.media-sync.enrollment.v1', endpoint: origin + '/', credential, keys })
