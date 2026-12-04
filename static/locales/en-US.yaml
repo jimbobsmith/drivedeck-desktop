@@ -1297,6 +1297,19 @@ MediaSync:
   LibraryLimit: A playlist cannot sync. Lists must contain at most 200 YouTube videos and a nonempty name of at most 160 UTF-8 bytes. Nothing was truncated.
   Title: Personal media sync
   Description: Optional sync of YouTube subscriptions, profiles, playlists, watch history, resume positions, search history, hidden channels and blocked words with your self-hosted service, automatically in the background. Playback stays local.
+  AccountTitle: Sign in with your DriveDeck account
+  AccountHelp: Enter the sync service address and your DriveDeck username and password. Your password is turned into keys on this computer and never sent, so the server cannot read your library. Signing in syncs your whole library automatically in the background.
+  Username: Username
+  Password: Password
+  CreateAccount: Create an account
+  CodeInstead: Sign in with a one-time code instead
+  SignInWithCode: Sign in with code
+  WrongPassword: The username or password is not right.
+  AccountLocked: Too many wrong passwords. Wait 15 minutes, then try again.
+  SignInOnSiteFirst: Sign in once on the DriveDeck site to update your account, then sign in here.
+  ChoosePasswordFirst: An admin set a temporary password for you. Choose your own on the DriveDeck account page, then sign in here.
+  UnlockOnPortalFirst: Open your library on the sync service page once (it asks for your recovery file), then sign in here. After that your password is enough.
+  UsernameInvalid: Usernames are 3 to 64 lowercase letters, digits, dots, dashes or underscores.
   SignInTitle: Sign in with a code
   SignInHelp: In your sync portal, select Connect a device. Enter the service address and the one-time code it shows. The code works once and expires after 10 minutes. Signing in also syncs playlists, Watch Later, watch history, subscription profiles, search history, hidden channels and blocked words, and syncs automatically in the background.
   Address: Service address

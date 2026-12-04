@@ -1,5 +1,5 @@
 import { LibraryImporter, parseFiles } from '../library-import/native.mjs'
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron'
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { AppSync } from './app-sync.mjs'
@@ -7,6 +7,7 @@ import { AutoSync } from './auto-sync.mjs'
 import { hydrateHistory } from './hydrate.mjs'
 import { unprotect, validateConfig } from './enrollment.mjs'
 import { connectWithCode } from './connect.mjs'
+import { registerUrl, signInWithPassword } from './sign-in.mjs'
 import { fail, LIMITS, SyncError } from './protocol.mjs'
 // No renderer receives enrollment tokens or library keys. Automatic sync (auto-sync.mjs) runs in the main process.
 export function installMediaSync (models, allowed, channels, events) {
@@ -83,7 +84,8 @@ export function installMediaSync (models, allowed, channels, events) {
     writeFileSync(secretPath() + '.new', encrypted, { flag: 'wx', mode: 0o600 }); renameSync(secretPath() + '.new', secretPath())
     get(); errorCode = undefined; auto.start(); return status()
   }
-  // The third argument is the import passphrase, or {address, code, label} for code sign-in.
+  // The third argument is the import passphrase, {address, code, label} for code sign-in,
+  // {address, username, password, label} for account sign-in (#242), or {address} to create an account.
   ipcMain.handle('dd-media-sync', async (event, action, input) => {
     if (!allowed(event.senderFrame?.url ?? '') || event.senderFrame !== event.sender.mainFrame) return { code: 'unauthorized' }
     if (action === 'status') return { ...status(), ...(errorCode ? { code: errorCode } : {}) }
@@ -96,11 +98,19 @@ export function installMediaSync (models, allowed, channels, events) {
         if (statSync(selected.filePaths[0]).size > 16384) fail('invalid_enrollment')
         return save(validateConfig(unprotect(JSON.parse(readFileSync(selected.filePaths[0], 'utf8')), input)))
       }
-      if (action === 'connect') {
+      if (action === 'register') {
+        // The DriveDeck site's sign-up page, in the system browser.
+        if (!input || typeof input !== 'object') fail('invalid_action')
+        await shell.openExternal(registerUrl(input.address)); return status()
+      }
+      if (action === 'connect' || action === 'sign-in') {
         requireVault(); if (existsSync(secretPath()) || existsSync(dbPath())) fail('disconnect_before_enrollment')
         if (!input || typeof input !== 'object') fail('invalid_action')
-        save(await connectWithCode({ address: input.address, code: input.code, label: input.label }))
-        // Signing in with a code is the consent to sync everything the portal manages; no further switches.
+        // Account sign-in: the password becomes keys here and is never sent or stored.
+        save(action === 'sign-in'
+          ? await signInWithPassword({ address: input.address, username: input.username, password: input.password, label: input.label })
+          : await connectWithCode({ address: input.address, code: input.code, label: input.label }))
+        // Signing in is the consent to sync everything the portal manages; no further switches.
         const signedIn = get(); await signedIn.gate(() => { signedIn.enableLibrary(); signedIn.enableProfiles() }); auto.resume(0); return status()
       }
       if (action === 'disconnect') {

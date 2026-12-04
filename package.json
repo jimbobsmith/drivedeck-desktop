@@ -45,7 +45,7 @@
     "pack:web": "webpack --mode=production --config-node-env=production --config _scripts/webpack.web.config.js",
     "pack:botGuardScript": "webpack --config _scripts/webpack.botGuardScript.config.js",
     "checkforbadtemplates": "node _scripts/findMissingTemplates.mjs",
-    "test:media-sync": "node --test tools/fork/media-sync.test.mjs tools/fork/media-sync-lists.test.mjs tools/fork/large-library.test.mjs tools/fork/media-sync-connect.test.mjs tools/fork/profile-store.test.mjs tools/fork/library-import.test.mjs",
+    "test:media-sync": "node --test tools/fork/media-sync.test.mjs tools/fork/media-sync-lists.test.mjs tools/fork/large-library.test.mjs tools/fork/media-sync-connect.test.mjs tools/fork/media-sync-sign-in.test.mjs tools/fork/profile-store.test.mjs tools/fork/library-import.test.mjs",
     "lint:media-sync": "eslint --config eslint.config.mjs \"src/main/media-sync/*.mjs\" \"src/main/library-import/*.mjs\"",
     "test:desktop-updates": "node --test tools/fork/desktop-updates.test.mjs",
     "lint:desktop-updates": "eslint --config eslint.config.mjs src/main/desktop-*.mjs src/main/install-desktop-updates.mjs src/renderer/helpers/desktop-update-checks.mjs",
