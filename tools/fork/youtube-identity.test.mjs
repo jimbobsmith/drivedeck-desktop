@@ -78,3 +78,17 @@ test('a cookie that cannot be removed does not stop the rest of the reset', asyn
   assert.equal(result.cookies, 1)
   assert.ok(session.log.some(entry => entry[0] === 'clearCache'))
 })
+
+test('a failing clean-up still restores the consent cookies and runs the rest', async () => {
+  const session = fakeSession([cookie('.youtube.com', 'VISITOR_INFO1_LIVE')])
+  session.clearCache = async () => { throw new Error('cache busy') }
+  let potoken = 0
+  await resetYoutubeIdentity({
+    session,
+    clearPoTokenSession: async () => { potoken++; throw new Error('minter busy') }
+  })
+  assert.equal(potoken, 1)
+  assert.ok(session.log.some(entry => entry[0] === 'clearStorageData'))
+  assert.deepEqual(session.jar.map(c => c.name).sort(), ['CONSENT', 'CONSENT', 'SOCS'])
+  assert.equal(session.log.at(-1)[0], 'flush')
+})

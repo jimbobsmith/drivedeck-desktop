@@ -55,7 +55,7 @@ function cookieUrl (cookie) {
  * @returns {Promise<{ cookies: number }>} how many cookies were removed
  */
 export async function resetYoutubeIdentity ({ session, clearPoTokenSession }) {
-  const all = await session.cookies.get({})
+  const all = await session.cookies.get({}).catch(() => [])
   const mine = all.filter(cookie => isYoutubeCookieDomain(cookie.domain))
   let removed = 0
   for (const cookie of mine) {
@@ -65,14 +65,17 @@ export async function resetYoutubeIdentity ({ session, clearPoTokenSession }) {
     } catch {}
   }
 
+  // Each clean-up is independent: one failing must not skip the others, and above
+  // all must not skip putting the consent cookies back.
+  const attempt = async work => { try { await work() } catch {} }
   // Cached pages and service worker state from the old address.
-  await session.clearCache()
-  await session.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] })
-  await clearPoTokenSession?.()
+  await attempt(() => session.clearCache())
+  await attempt(() => session.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }))
+  await attempt(() => clearPoTokenSession?.())
 
   for (const cookie of CONSENT_COOKIES) {
     try { await session.cookies.set(cookie) } catch {}
   }
-  await session.cookies.flushStore?.()
+  await attempt(() => session.cookies.flushStore?.())
   return { cookies: removed }
 }
