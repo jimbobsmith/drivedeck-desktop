@@ -2,6 +2,7 @@ import './desktop-identity.mjs'
 import { installMediaSync } from './media-sync/electron.mjs'
 import { installDesktopUpdates } from './install-desktop-updates.mjs'
 import { installProtonSwitch } from './install-proton-switch.mjs'
+import { CONSENT_COOKIES } from './youtube-identity.mjs'
 import {
   app, BrowserWindow, dialog, Menu, ipcMain,
   powerSaveBlocker, screen, session, shell,
@@ -573,24 +574,8 @@ function runApp() {
     session.defaultSession.setUserAgent(fixedUserAgent)
 
     // Set CONSENT cookie on reasonable domains
-    const consentCookieDomains = [
-      'https://www.youtube.com',
-      'https://youtube.com'
-    ]
-    consentCookieDomains.forEach(url => {
-      session.defaultSession.cookies.set({
-        url: url,
-        name: 'CONSENT',
-        value: 'YES+',
-        sameSite: 'no_restriction'
-      })
-    })
-
-    session.defaultSession.cookies.set({
-      url: 'https://www.youtube.com',
-      name: 'SOCS',
-      value: 'CAI',
-      sameSite: 'no_restriction',
+    CONSENT_COOKIES.forEach(cookie => {
+      session.defaultSession.cookies.set(cookie)
     })
 
     const onBeforeSendHeadersRequestFilter = {
