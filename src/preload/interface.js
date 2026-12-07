@@ -41,6 +41,17 @@ export default {
     return () => ipcRenderer.off('dd-proton-switch-state', listener)
   },
   /**
+   * Fires after a Proton switch has cleared YouTube's cookies, cached pages and
+   * proof-of-origin session, so the renderer drops what it holds from the old address.
+   * @param {() => void} handler
+   * @returns {() => void} stops listening
+   */
+  onYoutubeIdentityReset: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on('dd-youtube-identity-reset', listener)
+    return () => ipcRenderer.off('dd-youtube-identity-reset', listener)
+  },
+  /**
    * @returns {Promise<string>}
    */
   getSystemLocale: () => {

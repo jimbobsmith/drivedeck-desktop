@@ -147,6 +147,12 @@ export function clearLocalSearchSuggestionsSession() {
   searchSuggestionsSession = null
 }
 
+if (process.env.IS_ELECTRON) {
+  // A Proton switch changed the exit address: the kept session's visitor id
+  // belongs to the old one, so the next search starts a fresh session.
+  window.ftElectron?.onYoutubeIdentityReset?.(clearLocalSearchSuggestionsSession)
+}
+
 export async function getLocalPlaylist(id) {
   const innertube = await createInnertube()
   return await innertube.getPlaylist(id)

@@ -59,6 +59,28 @@ Code: `src/main/proton-switch.mjs` (transports and the one-at-a-time switch),
 `src/renderer/components/ProtonSwitchPanel.vue`,
 `src/renderer/components/ProtonSwitchSettings.vue`, and the Watch page.
 
+## Fresh YouTube identity on the new address
+
+After a switch, DD FreeTube forgets the YouTube identity the old address built
+up, so YouTube cannot link the new address to the old one (`src/main/youtube-identity.mjs`):
+
+- Removes cookies for YouTube and Google web domains (`youtube.com`,
+  `googlevideo.com`, `google.com`, `ytimg.com`, `gstatic.com` and similar),
+  puts back DD FreeTube's own `CONSENT`/`SOCS` cookies, clears cached pages and
+  service worker state, and wipes the proof-of-origin (BotGuard) session.
+- Tells the windows to drop their one long-lived Innertube session (search
+  suggestions), which carries its own visitor id.
+- Runs after connections and DNS are dropped and before the reachability
+  check, so the first request on the new address is already clean.
+
+What it does not touch: subscriptions, history, playlists, profiles and
+settings, Proton settings, and anything outside the YouTube/Google domains.
+There is nothing to sign out of: DD FreeTube has no YouTube sign-in, and it
+already deletes the same cookies every time it quits. Every watch page, search
+and playlist request already builds a new Innertube session (new visitor id),
+and proof-of-origin tokens are made per video, so the reset only covers what
+could have lingered. A failed clean-up is logged and never blocks the replay.
+
 ## Testing without a VPN
 
 `tools/fork/proton-mock.mjs` serves the Windows pipe protocol on any path, with

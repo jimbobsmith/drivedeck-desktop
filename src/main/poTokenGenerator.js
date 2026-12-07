@@ -217,6 +217,19 @@ async function internalGeneratePotoken(videoId, context, initialAttestationData,
   }
 }
 
+/**
+ * Forget the BotGuard session now (after the exit address changed).
+ * Queued behind any token being made, so it never cuts one off.
+ * @returns {Promise<void>}
+ */
+export function clearPoTokenSession() {
+  if (!theSession) {
+    // Nothing was ever generated, so there is nothing to forget.
+    return Promise.resolve()
+  }
+  return enqueueAsyncFunction(cleanupSession)
+}
+
 async function cleanupSession() {
   await theSession.closeAllConnections()
   await theSession.clearData()
