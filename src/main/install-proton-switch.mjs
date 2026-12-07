@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, net, session } from 'electron'
 import { ProtonSwitch, transportFor } from './proton-switch.mjs'
 import { resetYoutubeIdentity } from './youtube-identity.mjs'
-import { clearPoTokenSession } from './poTokenGenerator'
+import { clearPoTokenSession } from './poTokenGenerator.js'
 
 const NETWORK_CHECK_URL = 'https://www.youtube.com/generate_204'
 const NETWORK_CHECK_MS = 20000
