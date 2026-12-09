@@ -15,6 +15,8 @@
 // outside the YouTube/Google web domains. DD FreeTube has no YouTube sign-in,
 // and it already deletes all of these cookies every time it quits.
 
+import { shortHash } from './youtube-identity-log.mjs'
+
 const DOMAIN_SUFFIXES = [
   'youtube.com',
   'youtube-nocookie.com',
@@ -52,11 +54,15 @@ function cookieUrl (cookie) {
  * @param {object} deps
  * @param {import('electron').Session} deps.session the app session
  * @param {() => Promise<void>} [deps.clearPoTokenSession] wipes the BotGuard session
- * @returns {Promise<{ cookies: number }>} how many cookies were removed
+ * @returns {Promise<{ cookies: number, visitorCookie: string, failed: string[] }>}
+ *   how many cookies were removed, a short hash of the visitor id cookie that
+ *   was removed (or ''), and the clean-up steps that failed
  */
 export async function resetYoutubeIdentity ({ session, clearPoTokenSession }) {
   const all = await session.cookies.get({}).catch(() => [])
   const mine = all.filter(cookie => isYoutubeCookieDomain(cookie.domain))
+  // Only a hash is kept, for the history: enough to see the visitor id changed.
+  const visitorCookie = shortHash(mine.find(cookie => cookie.name === 'VISITOR_INFO1_LIVE')?.value ?? '')
   let removed = 0
   for (const cookie of mine) {
     try {
@@ -67,15 +73,17 @@ export async function resetYoutubeIdentity ({ session, clearPoTokenSession }) {
 
   // Each clean-up is independent: one failing must not skip the others, and above
   // all must not skip putting the consent cookies back.
-  const attempt = async work => { try { await work() } catch {} }
+  const failed = []
+  const attempt = async (name, work) => { try { await work() } catch { failed.push(name) } }
   // Cached pages and service worker state from the old address.
-  await attempt(() => session.clearCache())
-  await attempt(() => session.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }))
-  await attempt(() => clearPoTokenSession?.())
+  await attempt('cache', () => session.clearCache())
+  await attempt('service-workers', () => session.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }))
+  await attempt('po-token-session', () => clearPoTokenSession?.())
 
   for (const cookie of CONSENT_COOKIES) {
     try { await session.cookies.set(cookie) } catch {}
   }
-  await attempt(() => session.cookies.flushStore?.())
-  return { cookies: removed }
+  await attempt('cookie-flush', () => session.cookies.flushStore?.())
+  if (removed < mine.length) failed.push('cookies')
+  return { cookies: removed, visitorCookie, failed }
 }

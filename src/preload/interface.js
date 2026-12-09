@@ -29,8 +29,24 @@ export default {
   /**
    * Ask the Proton VPN app on this computer for a new exit address.
    * @param {'status' | 'switch'} action
+   * @param {{ automatic?: boolean }} [options] whether DD FreeTube asked by itself (for the history)
    */
-  protonSwitch: action => ipcRenderer.invoke('dd-proton-switch', action),
+  protonSwitch: (action, options) => ipcRenderer.invoke('dd-proton-switch', action, options),
+  /**
+   * The local history of YouTube blocks, Proton switches, identity resets and plays.
+   * @param {'view' | 'clear' | 'record'} action
+   * @param {object} [event] for record: a block, play or token event
+   */
+  identityLog: (action, event) => ipcRenderer.invoke('dd-identity-log', action, event),
+  /**
+   * @param {() => void} handler runs when the history changed
+   * @returns {() => void} stops listening
+   */
+  onIdentityLogChanged: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on('dd-identity-log-changed', listener)
+    return () => ipcRenderer.off('dd-identity-log-changed', listener)
+  },
   /**
    * @param {(state: object) => void} handler
    * @returns {() => void} stops listening

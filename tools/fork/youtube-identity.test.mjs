@@ -46,8 +46,11 @@ test('the reset removes YouTube and Google cookies, leaves others, and restores 
     cookie('.googlevideo.com', 'anything', false),
     cookie('invidious.example', 'keepme')
   ])
+  session.jar[0].value = 'CgtWaXNpdG9y'
   const result = await resetYoutubeIdentity({ session })
   assert.equal(result.cookies, 4)
+  assert.match(result.visitorCookie, /^[\da-f]{8}$/, 'only a hash of the visitor id is reported')
+  assert.notEqual(result.visitorCookie, 'CgtWaXNpdG9y')
   const names = session.jar.map(c => c.name).sort()
   assert.deepEqual(names, ['CONSENT', 'CONSENT', 'SOCS', 'keepme'])
   assert.ok(session.log.some(entry => entry[0] === 'remove' && entry[1] === 'http://googlevideo.com/'), 'insecure cookies use http')
@@ -76,6 +79,7 @@ test('a cookie that cannot be removed does not stop the rest of the reset', asyn
   }
   const result = await resetYoutubeIdentity({ session })
   assert.equal(result.cookies, 1)
+  assert.ok(result.failed.includes('cookies'), 'the history hears that a cookie stayed')
   assert.ok(session.log.some(entry => entry[0] === 'clearCache'))
 })
 
@@ -87,6 +91,8 @@ test('a failing clean-up still restores the consent cookies and runs the rest', 
     session,
     clearPoTokenSession: async () => { potoken++; throw new Error('minter busy') }
   })
+  const result = await resetYoutubeIdentity({ session: fakeSession([]) })
+  assert.deepEqual(result.failed, [])
   assert.equal(potoken, 1)
   assert.ok(session.log.some(entry => entry[0] === 'clearStorageData'))
   assert.deepEqual(session.jar.map(c => c.name).sort(), ['CONSENT', 'CONSENT', 'SOCS'])

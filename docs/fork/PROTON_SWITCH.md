@@ -81,6 +81,49 @@ and playlist request already builds a new Innertube session (new visitor id),
 and proof-of-origin tokens are made per video, so the reset only covers what
 could have lingered. A failed clean-up is logged and never blocks the replay.
 
+## YouTube identity history
+
+Settings > YouTube identity history keeps, on this computer only, what
+happened to the YouTube identity (`src/main/youtube-identity-log.mjs`,
+`src/renderer/components/YoutubeIdentityHistory.vue`):
+
+| Event | Recorded when | Holds |
+| --- | --- | --- |
+| Block | The bot check, or a 429/403 stream error from this computer | Kind, video, server, address, time since the last switch, visitor hash |
+| Switch | Every Quick switch DD FreeTube asked for, once however many windows waited | Result, automatic or asked by the user, from server/address, to server, how long it took, the Proton message |
+| Reset | After each switch | Cookies removed, a hash of the old visitor id cookie, steps that failed |
+| Token | A proof-of-origin token could not be made | Video, visitor hash, the error |
+| Play | A video from this computer's own address played 3 seconds, once per load | Video, server, address, visitor hash, whether a proof-of-origin token was used and how long it took to make |
+
+The address is the one YouTube itself wrote into its stream links (`ip=`), so
+no third party is asked. The server is the Proton server of the last switch,
+or what the Proton app reports in its status on Windows. If the address
+changes without a switch (the VPN changed by hand), the server and switch time
+are forgotten rather than guessed.
+
+**Never stored:** visitor ids, tokens, cookie values. Only the first 8 hex
+digits of a SHA-256 hash, enough to see that the visitor id changed. Every
+event type has a fixed list of fields (`sanitize`), so nothing else can reach
+the file. The file is `dd-youtube-identity-history.json` in the profile
+folder, keeps the newest 500 events, and is not part of settings export or
+media sync.
+
+**Per-address record.** The table shows, for each address (or server when the
+address is not known yet): plays, blocks, the share that worked, the median
+time from a switch to the first block on that address, the last block, and a
+verdict with its own symbol: ✓ Good (3 or more plays, never blocked), ▲
+Blocked before, ✕ Blocked in the last day (and nothing played since), ○ Not
+enough plays.
+
+**"IP reputation".** YouTube publishes no reputation for addresses and there
+is no public way to ask whether it blocks one. Generic reputation services
+only say "VPN / data centre", which is true of every Proton server and tells
+nothing about YouTube. This record is the practical answer: which servers and
+addresses YouTube blocks, and how quickly after a switch.
+
+**Copy history** puts the whole record on the clipboard as text. **Clear
+history** asks first.
+
 ## Testing without a VPN
 
 `tools/fork/proton-mock.mjs` serves the Windows pipe protocol on any path, with
@@ -101,7 +144,8 @@ On Windows use a pipe path such as `\\.\pipe\dd-proton-mock`.
   replay at the same second, Ask first, and the "not running" state, saving a
   screenshot per step. A YouTube block cannot be produced on purpose, so it
   calls the Watch page's block handler, the same one the bot check and stream
-  errors call.
+  errors call. It ends on the YouTube identity history and checks that it
+  recorded the 3 blocks, 3 switches and 3 resets, with no raw visitor id.
 
 Not proven by these: a real YouTube block, the real Proton client's reply, and
 real playback after a real switch. Those need a device check.

@@ -71,3 +71,38 @@ export function decide ({ mode, protonCode, budget }) {
   if (mode === 'ask') return 'ask'
   return budget.ok ? 'switch' : 'paused'
 }
+
+/**
+ * The address YouTube saw this computer at, from its own stream URLs: they
+ * carry it as `ip=` (query) or `/ip/<address>/` (manifest paths). No third
+ * party is asked. '' when there is none (a block before any stream).
+ * @param {{ server_abr_streaming_url?: string, dash_manifest_url?: string, hls_manifest_url?: string, adaptive_formats?: { url?: string }[], formats?: { url?: string }[] } | undefined} streamingData
+ */
+export function exitIpFromStreamingData (streamingData) {
+  if (!streamingData) return ''
+  const urls = [
+    streamingData.server_abr_streaming_url,
+    streamingData.dash_manifest_url,
+    streamingData.hls_manifest_url,
+    ...(streamingData.adaptive_formats ?? []).slice(0, 3).map(format => format?.url),
+    ...(streamingData.formats ?? []).slice(0, 3).map(format => format?.url)
+  ]
+  for (const url of urls) {
+    const ip = exitIpFromUrl(url)
+    if (ip) return ip
+  }
+  return ''
+}
+
+/** The `ip` a googlevideo/YouTube URL carries, or ''. */
+export function exitIpFromUrl (url) {
+  if (typeof url !== 'string' || url === '') return ''
+  let value
+  try {
+    const parsed = new URL(url)
+    value = parsed.searchParams.get('ip') || decodeURIComponent(parsed.pathname.match(/\/ip\/([^/]+)/)?.[1] ?? '')
+  } catch {
+    return ''
+  }
+  return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) || /^[\da-f:]{2,39}$/i.test(value) ? value : ''
+}

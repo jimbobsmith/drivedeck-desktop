@@ -238,10 +238,12 @@ export function transportFor ({ platform = process.platform, env = process.env, 
  * (step: tunnel | network), switched, failed, no-answer.
  */
 export class ProtonSwitch {
-  constructor (transport, { afterSwitch = async () => {}, onChange = () => {}, now = Date.now } = {}) {
+  constructor (transport, { afterSwitch = async () => {}, onChange = () => {}, onFinished = () => {}, now = Date.now } = {}) {
     this.transport = transport
     this.afterSwitch = afterSwitch
     this.onChange = onChange
+    // Hears each switch once, however many windows waited on it (the history).
+    this.onFinished = onFinished
     this.now = now
     this.running = null
     this.state = { code: transport.kind === 'none' ? 'unsupported' : 'unknown' }
@@ -263,9 +265,18 @@ export class ProtonSwitch {
     return this.set({ code: 'ready', connected: found.connected ?? null, server: found.server ?? '' })
   }
 
-  quickSwitch () {
+  /** @param {{ automatic?: boolean }} [options] how the first caller asked; later callers join */
+  quickSwitch ({ automatic = false } = {}) {
     if (!this.running) {
-      this.running = this.runSwitch().finally(() => { this.running = null })
+      const started = this.now()
+      this.running = this.runSwitch()
+        .then(async state => {
+          try {
+            await this.onFinished(state, { automatic, ms: this.now() - started })
+          } catch {}
+          return state
+        })
+        .finally(() => { this.running = null })
     }
     return this.running
   }

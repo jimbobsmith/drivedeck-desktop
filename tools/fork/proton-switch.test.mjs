@@ -60,6 +60,20 @@ test('a switch reports switching, then network, then switched with the new serve
   })
 })
 
+test('the history hears each switch once, with how the first caller asked', async () => {
+  await withMock({ delayMs: 50 }, async mock => {
+    const finished = []
+    const controller = new ProtonSwitch(pipeTransport(mock.path), {
+      onFinished: (state, info) => { finished.push([state.code, state.server, info.automatic, info.ms >= 0]) }
+    })
+    await Promise.all([controller.quickSwitch({ automatic: true }), controller.quickSwitch()])
+    assert.deepEqual(finished, [['switched', 'CA#202', true, true]])
+    // A failing history must not change the switch's answer.
+    const failing = new ProtonSwitch(pipeTransport(mock.path), { onFinished: () => { throw new Error('disk full') } })
+    assert.equal((await failing.quickSwitch()).code, 'switched')
+  })
+})
+
 test('two windows asking at once share one switch', async () => {
   await withMock({ delayMs: 100 }, async mock => {
     const controller = new ProtonSwitch(pipeTransport(mock.path))
