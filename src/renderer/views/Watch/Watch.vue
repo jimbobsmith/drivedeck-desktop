@@ -12,7 +12,7 @@
       :fullscreen="true"
     />
     <div
-      v-if="(isFamilyFriendly || !showFamilyFriendlyOnly)"
+      v-if="(isFamilyFriendly || !showFamilyFriendlyOnly || blockedBeforeWatchPage)"
       class="videoArea"
     >
       <div class="videoAreaMargin">
@@ -134,7 +134,7 @@
       </div>
     </div>
     <ft-age-restricted
-      v-if="(!isLoading && !isFamilyFriendly && showFamilyFriendlyOnly)"
+      v-if="(!isLoading && !isFamilyFriendly && showFamilyFriendlyOnly && !blockedBeforeWatchPage)"
       class="ageRestricted"
     />
     <div
