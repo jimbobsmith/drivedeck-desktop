@@ -1,7 +1,7 @@
 # Keeping up with upstream FreeTube
 
 `main` is the integrated fork line and `upstream/development` is a reference, so nothing here merges
-by itself. The `Upstream sync` workflow (`.github/workflows/upstream-sync.yml`) checks every Monday
+by itself. The `Upstream sync` workflow (`.github/workflows/upstream-sync.yml`) checks every day at
 06:17 UTC, and on demand from the Actions tab, for a newer upstream **release** (FreeTube betas count,
 as the baseline is a beta) than the pin in `tools/upstream-sync/upstream.json`.
 
@@ -17,6 +17,24 @@ When there is one it:
 If any other file conflicts (for example `package.json`, `src/main/index.js`) it opens an
 `upstream-sync` issue listing them instead. A person (or a Claude thread) resolves those on the branch
 from the reproduce command in the issue.
+
+## Unreleased YouTube fixes
+
+FreeTube releases rarely, so a YouTube playback or block fix can sit on upstream `development` for
+weeks. The same daily run calls `tools/upstream-sync/youtube_fixes.py`, which lists upstream commits
+after the pin that look like one: subjects about the bot check, captcha, IP blocks, PO tokens, SABR,
+403/429 and the like; bumps of `youtubei.js`, `googlevideo` or `bgutils-js`; and fixes in the PO token
+generator or the player code. It keeps one open `upstream-youtube-fix` issue with that list and
+comments when a new one appears. It never merges anything.
+
+Port what DD FreeTube needs now (for example on a branch from `main`, or run this workflow with the
+commit as its target), then add the commit to `youtubeWatch.handled` in `upstream.json` with a short
+note, so it drops off the list. A fix that can wait goes there too, noted as waiting for the release.
+Once a release containing a commit is merged the pin moves past it and it drops out by itself. Check
+the rules with `python3 -m unittest discover -s tools/upstream-sync -p 'test_*.py'` and see the
+current list with `python3 tools/upstream-sync/youtube_fixes.py --dry-run`.
+
+## Running it by hand
 
 Run it by hand from Actions with an optional target: a tag, an upstream `development` commit for an
 urgent YouTube fix, or empty for the newest release.

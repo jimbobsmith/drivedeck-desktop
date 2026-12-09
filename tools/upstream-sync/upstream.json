@@ -18,5 +18,29 @@
   "pin": {
     "tag": "v0.26.0-beta",
     "commit": "b23886b04d09fd0ee82f088a0d4075deb1785c3f"
+  },
+  "youtubeWatch": {
+    "handled": [
+      {
+        "commit": "efa0915df12e617551fbf668c50f584213c2a2b6",
+        "note": "Full captcha page counted as a block: ported in DD PR #50"
+      },
+      {
+        "commit": "195bfeaa",
+        "note": "googlevideo 5.0.1: reviewed 2026-12-09, waits for the next upstream release"
+      },
+      {
+        "commit": "01124b34",
+        "note": "googlevideo 5.1.0: reviewed 2026-12-09, waits for the next upstream release"
+      },
+      {
+        "commit": "03b3ec56",
+        "note": "shaka error log text only: waits for the next upstream release"
+      },
+      {
+        "commit": "02a19b01",
+        "note": "SABR reload toast timing only: waits for the next upstream release"
+      }
+    ]
   }
 }

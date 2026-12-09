@@ -1,11 +1,12 @@
 name: Upstream sync
 
-# Weekly check for a new upstream FreeTube release. When one exists this merges it into a
+# Daily check for a new upstream FreeTube release. When one exists this merges it into a
 # branch and opens a DRAFT pull request; it never touches main. Conflicts that policy cannot
-# resolve open an issue instead. See docs/fork/UPSTREAM_SYNC.md.
+# resolve open an issue instead. It also keeps one issue listing YouTube playback or block fixes
+# that are on upstream `development` but not in a release yet. See docs/fork/UPSTREAM_SYNC.md.
 on:
   schedule:
-    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+    - cron: "17 6 * * *" # daily 06:17 UTC
   workflow_dispatch:
     inputs:
       target:
@@ -33,6 +34,8 @@ jobs:
       # do not start other workflows, so without it the PR would have no CI checks.
       GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
       TARGET: ${{ inputs.target }}
+      # The checkout has an `upstream` remote, which gh would otherwise pick for issues and PRs.
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check out full history
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -50,3 +53,19 @@ jobs:
 
       - name: Merge newest upstream release
         run: python3 tools/upstream-sync/sync.py ${TARGET:+--target "$TARGET"}
+
+      - name: Back to main for the YouTube fix watch
+        # sync.py may leave a draft branch with a newer pin checked out; the watch
+        # reads the pin that main has.
+        if: ${{ !cancelled() }}
+        run: |
+          git merge --abort 2>/dev/null || true
+          git checkout -q -f origin/main
+          git clean -fdq
+      - name: Test the YouTube fix watch
+        id: youtube-fix-tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s tools/upstream-sync -p 'test_*.py'
+      - name: Flag unreleased upstream YouTube fixes
+        if: ${{ !cancelled() && steps.youtube-fix-tests.outcome == 'success' }}
+        run: python3 tools/upstream-sync/youtube_fixes.py
