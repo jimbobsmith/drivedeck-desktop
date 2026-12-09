@@ -70,17 +70,22 @@ export class DesktopUpdates {
     updater.allowDowngrade = false
     updater.logger = null
     updater.on('checking-for-update', () => this.set('checking'))
-    updater.on('update-available', info => this.set('available', { version: info.version, checkedAt: this.now() }))
+    updater.on('update-available', info => this.set('available', { version: info.version, latest: info.version, checkedAt: this.now() }))
     updater.on('update-not-available', info => this.set('current', { latest: info?.version, checkedAt: this.now() }))
     updater.on('download-progress', info => this.set('downloading', { percent: Math.max(0, Math.min(100, Math.floor(info.percent || 0))) }))
     updater.on('update-downloaded', info => this.set('downloaded', { version: info.version }))
-    updater.on('error', error => this.set('failed', { reason: failureReason(error), checkedAt: this.now() }))
+    // Only a failed check moves the check time; download/install failures keep it.
+    updater.on('error', error => this.fail(error, this.state.code === 'checking'))
     updater.on('update-cancelled', () => this.set('available'))
   }
 
   set (code, extra = {}) {
-    const { current, version, checkedAt, checks, manual } = this.state
-    this.state = { current, version, checkedAt, checks, ...(manual ? { manual } : {}), ...extra, code }
+    const { current, version, latest, checkedAt, checks, manual } = this.state
+    this.state = { current, version, latest, checkedAt, checks, ...(manual ? { manual } : {}), ...extra, code }
+  }
+
+  fail (error, checking) {
+    this.set('failed', { reason: failureReason(error), ...(checking ? { checkedAt: this.now() } : {}) })
   }
 
   async run (action) {
@@ -103,7 +108,7 @@ export class DesktopUpdates {
         if (await this.confirmInstall(this.state.version)) this.updater.quitAndInstall(false, true)
       }
     } catch (error) {
-      this.set('failed', { reason: failureReason(error), checkedAt: this.now() })
+      this.fail(error, action === 'check')
     } finally {
       this.busy = false
     }

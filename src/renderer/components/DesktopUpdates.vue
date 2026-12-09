@@ -102,7 +102,7 @@ const detail = computed(() => {
   if (failedText) parts.push(failedText())
   const manualText = Object.hasOwn(REASONS.manual, manual ?? '') ? REASONS.manual[manual] : undefined
   if (manualText) parts.push(manualText())
-  if (code === 'current' && latest) parts.push(t('DDUpdates.Newest', { version: latest }))
+  if (latest && !['available', 'downloaded'].includes(code)) parts.push(t('DDUpdates.Newest', { version: latest }))
   if (checkedAt) parts.push(t('DDUpdates.CheckedAt', { time: new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }))
   return parts.join(' ')
 })

@@ -131,6 +131,15 @@ test('status always carries the installed version, the newest release seen and w
   updater.checkForUpdates = async () => updater.emit('update-available', { version: '0.1.0-alpha.2' })
   const available = await controller.run('check')
   assert.equal(available.current, '0.1.0-alpha.1'); assert.equal(available.version, '0.1.0-alpha.2'); assert.equal(available.checkedAt, 1234)
+  // A failed download keeps the check time and the newest release seen.
+  controller.now = () => 9999
+  updater.downloadUpdate = async () => { updater.emit('error', new Error('x')); throw new Error('x') }
+  const failedDownload = await controller.run('download')
+  assert.equal(failedDownload.code, 'failed'); assert.equal(failedDownload.checkedAt, 1234); assert.equal(failedDownload.latest, '0.1.0-alpha.2')
+  // A failed re-check moves the time but keeps the newest release seen.
+  updater.checkForUpdates = async () => { throw new Error('offline') }
+  const failedCheck = await controller.run('check')
+  assert.equal(failedCheck.checkedAt, 9999); assert.equal(failedCheck.latest, '0.1.0-alpha.2')
 })
 test('failures name a fixed reason word, never the message, path or URL', async () => {
   const { controller, updater } = setup()
