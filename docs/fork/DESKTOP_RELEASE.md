@@ -49,8 +49,12 @@ close. Quitting normally does not install a downloaded update.
 
 Installed Windows NSIS packages and Linux AppImage support automatic installation.
 An installer-created `resources/dd-package-type` marker distinguishes Windows
-installations from unpacked/ZIP/portable copies. Other packages, including DEB,
-offer the release-download flow; no package-manager integration is claimed.
+installations from unpacked/ZIP/portable copies. DEB/RPM copies (electron-builder's
+`resources/package-type`) and unpacked Windows copies still check the feed and,
+when a release is found, offer "Open the download page" at that release; they never
+download or install. Development builds do not check. The section always shows the
+installed version, the newest release seen and the time of the last check, and a
+failed check names a fixed reason (offline, missing update file, ...).
 
 The configured feed is only `jimbobsmith/drivedeck-desktop` GitHub Releases.
 Preview builds use SemVer `-alpha.N`, GitHub prereleases, `allowPrerelease=true`,
