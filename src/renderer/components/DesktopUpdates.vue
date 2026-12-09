@@ -24,6 +24,7 @@
     <template v-if="!compact">
       <p>{{ t('DDUpdates.Description') }}</p>
       <FtButton
+        v-if="status.checks !== false"
         :label="t('DDUpdates.Check')"
         :disabled="busy"
         @click="run('check')"
@@ -34,7 +35,12 @@
       />
     </template>
     <FtButton
-      v-if="status.code === 'available'"
+      v-if="status.code === 'available' && status.manual"
+      :label="t('DDUpdates.DownloadPage')"
+      @click="run('releases')"
+    />
+    <FtButton
+      v-if="status.code === 'available' && !status.manual"
       :label="t('DDUpdates.Download')"
       :disabled="busy"
       @click="run('download')"
@@ -67,7 +73,7 @@ const message = computed(() => {
     downloading: t('DDUpdates.Progress', { percent: status.value.percent ?? 0 }),
     downloaded: t('DDUpdates.Ready', { version: status.value.version }),
     failed: t('DDUpdates.Failed'),
-    manual: t('DDUpdates.Manual')
+    manual: status.value.checks ? t('DDUpdates.NotChecked') : t('DDUpdates.Manual')
   }
   return messages[status.value.code] ?? t('DDUpdates.Failed')
 })
@@ -90,10 +96,12 @@ const REASONS = {
   }
 }
 const detail = computed(() => {
-  const { code, reason, checkedAt, latest } = status.value
+  const { code, reason, checkedAt, latest, manual } = status.value
   const parts = []
-  const reasonText = Object.hasOwn(REASONS[code] ?? {}, reason) ? REASONS[code][reason] : undefined
-  if (reasonText) parts.push(reasonText())
+  const failedText = code === 'failed' && Object.hasOwn(REASONS.failed, reason) ? REASONS.failed[reason] : undefined
+  if (failedText) parts.push(failedText())
+  const manualText = Object.hasOwn(REASONS.manual, manual ?? '') ? REASONS.manual[manual] : undefined
+  if (manualText) parts.push(manualText())
   if (code === 'current' && latest) parts.push(t('DDUpdates.Newest', { version: latest }))
   if (checkedAt) parts.push(t('DDUpdates.CheckedAt', { time: new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }))
   return parts.join(' ')
