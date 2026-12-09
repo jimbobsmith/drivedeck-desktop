@@ -15,6 +15,17 @@ export function blockFromPlayability (playabilityStatus) {
 }
 
 /**
+ * The block a full captcha page shows, or null. YouTube then sends only the
+ * bot check and no watch page (no primary info), so the rest of the video
+ * information cannot be read: the block has to be caught before it is.
+ * Upstream FreeTube #10162 made the same check for its own message.
+ */
+export function blockWithoutWatchPage (videoInfo) {
+  if (!videoInfo || videoInfo.primary_info) return null
+  return blockFromPlayability(videoInfo.playability_status)
+}
+
+/**
  * The kind of block a stream error shows, or null. Only streams this computer
  * fetches itself count: a proxied stream comes from someone else's address.
  */

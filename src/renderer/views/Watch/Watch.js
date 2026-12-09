@@ -45,7 +45,7 @@ import {
 import { sortCaptions } from '../../helpers/player/utils'
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser'
 import { useI18n } from 'vue-i18n'
-import { blockFromPlayability, blockFromStreamError, decide, exitIpFromStreamingData, SwitchBudget } from '../../helpers/proton-block.mjs'
+import { blockFromPlayability, blockFromStreamError, blockWithoutWatchPage, decide, exitIpFromStreamingData, SwitchBudget } from '../../helpers/proton-block.mjs'
 
 // Automatic Proton VPN switches made from this window, across videos.
 const protonSwitchBudget = new SwitchBudget()
@@ -116,6 +116,8 @@ export default defineComponent({
       useTheatreMode: false,
       videoPlayerLoaded: false,
       isFamilyFriendly: false,
+      /** YouTube sent only its bot check: nothing about the video is known. */
+      blockedBeforeWatchPage: false,
       isLive: false,
       isLiveContent: false,
       isUpcoming: false,
@@ -419,6 +421,7 @@ export default defineComponent({
     resetVideoState: function () {
       this.isLoading = true
       this.isFamilyFriendly = false
+      this.blockedBeforeWatchPage = false
       this.isLive = false
       this.liveChat = null
       this.isLiveContent = false
@@ -546,6 +549,7 @@ export default defineComponent({
         this.identityPlayFrom = null
         this.identityPlayedSeconds = 0
         this.identityPlayRecorded = false
+        this.blockedBeforeWatchPage = false
         this.contentDisclosures = contentDisclosures || null
 
         const playabilityStatus = result.playability_status
@@ -559,6 +563,21 @@ export default defineComponent({
           this.isLoading = false
           this.updateTitle()
           return
+        }
+
+        if (blockWithoutWatchPage(result)) {
+          // Full captcha page: nothing else was returned, so reading the rest
+          // would fail with a parsing error and hide the block. Show the block
+          // (and the switch) with the unavailable thumbnail: nothing about the
+          // video is shown, so the family-friendly filter has nothing to hide.
+          this.blockedBeforeWatchPage = true
+          if (!this.thumbnail) {
+            this.thumbnail = this.getUnavailableVideoThumbnail()
+          }
+          if (await this.showPlayabilityBlock(playabilityStatus, this.t('Video.IP block'))) {
+            return
+          }
+          throw new Error(this.t('Video.IP block'))
         }
 
         this.adEndTimeUnixMs = adEndTimeUnixMs
@@ -759,15 +778,7 @@ export default defineComponent({
             }
           }
 
-          const block = blockFromPlayability(playabilityStatus)
-          if (block) {
-            this.recordIdentityEvent('block', { kind: block })
-          }
-          if (block && await this.handleYoutubeBlock(block, 0)) {
-            // Switching or asking: show the block here, not another backend.
-            this.errorMessage = errorText
-            this.isLoading = false
-            this.updateTitle()
+          if (await this.showPlayabilityBlock(playabilityStatus, errorText)) {
             return
           }
 
@@ -1003,6 +1014,7 @@ export default defineComponent({
           this.getVideoInformationInvidious()
         } else {
           this.isLoading = false
+          this.updateTitle()
 
           if (!this.thumbnail) {
             this.thumbnail = this.getUnavailableVideoThumbnail()
@@ -1012,9 +1024,30 @@ export default defineComponent({
       }
     },
 
+    /**
+     * Records a bot-check block and hands it to the Proton VPN switch.
+     * @returns {Promise<boolean>} true when the switch is running or asking,
+     * so the block is shown here and no other backend is tried.
+     */
+    showPlayabilityBlock: async function (playabilityStatus, errorText) {
+      const block = blockFromPlayability(playabilityStatus)
+      if (!block) {
+        return false
+      }
+      this.recordIdentityEvent('block', { kind: block })
+      if (!await this.handleYoutubeBlock(block, 0)) {
+        return false
+      }
+      this.errorMessage = errorText
+      this.isLoading = false
+      this.updateTitle()
+      return true
+    },
+
     getVideoInformationInvidious: function () {
       // Invidious streams come from another address: not part of this computer's history.
       this.identityInfo = null
+      this.blockedBeforeWatchPage = false
       if (this.firstLoad) {
         this.isLoading = true
       }
