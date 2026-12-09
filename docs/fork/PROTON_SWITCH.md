@@ -124,6 +124,12 @@ addresses YouTube blocks, and how quickly after a switch.
 **Copy history** puts the whole record on the clipboard as text. **Clear
 history** asks first.
 
+**Next: tell the Proton app.** A paste-ready request asks the Proton API
+Clients project for a current-server query (with the exit address) on every
+platform and a `report` request, so players can say "YouTube blocked this
+server" and Quick switch ranks it lower. DD FreeTube will send reports only to
+a Proton app that lists `report` in its capabilities.
+
 ## Testing without a VPN
 
 `tools/fork/proton-mock.mjs` serves the Windows pipe protocol on any path, with
