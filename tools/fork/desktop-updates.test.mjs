@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
 import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { DesktopUpdates, supportsAutomaticInstallation } from '../../src/main/desktop-updates.mjs'
+import { DesktopUpdates, failureReason, manualReason, supportsAutomaticInstallation } from '../../src/main/desktop-updates.mjs'
 import { AutomaticUpdateChecks } from '../../src/renderer/helpers/desktop-update-checks.mjs'
 import config from '../../_scripts/ebuilder.config.mjs'
 const require = createRequire(import.meta.url)
@@ -121,4 +121,36 @@ for (const platform of ['win32', 'linux']) test(`actual GitHub updater selects f
   assert.equal(result.version, '0.1.0-alpha.2')
   assert.ok(requests.every(url => url.startsWith('https://github.com/jimbobsmith/drivedeck-desktop/')))
   assert.ok(requests.at(-1).endsWith(platform === 'linux' ? '/alpha-linux.yml' : '/alpha.yml'))
+})
+test('status always carries the installed version, the newest release seen and when it was checked', async () => {
+  const { controller, updater } = setup()
+  controller.now = () => 1234
+  assert.deepEqual(await controller.run('status'), { code: 'idle', current: '0.1.0-alpha.1' })
+  updater.checkForUpdates = async () => updater.emit('update-not-available', { version: '0.1.0-alpha.1' })
+  assert.deepEqual(await controller.run('check'), { code: 'current', current: '0.1.0-alpha.1', version: undefined, latest: '0.1.0-alpha.1', checkedAt: 1234 })
+  updater.checkForUpdates = async () => updater.emit('update-available', { version: '0.1.0-alpha.2' })
+  const available = await controller.run('check')
+  assert.equal(available.current, '0.1.0-alpha.1'); assert.equal(available.version, '0.1.0-alpha.2'); assert.equal(available.checkedAt, 1234)
+})
+test('failures name a fixed reason word, never the message, path or URL', async () => {
+  const { controller, updater } = setup()
+  updater.checkForUpdates = async () => { throw Object.assign(new Error('Cannot find alpha.yml in https://x/secret?token=1'), { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' }) }
+  const failed = await controller.run('check')
+  assert.equal(failed.code, 'failed'); assert.equal(failed.reason, 'metadata'); assert.equal(failed.current, '0.1.0-alpha.1')
+  assert.doesNotMatch(JSON.stringify(failed), /secret|token|https/)
+  assert.equal(failureReason(Object.assign(new Error('x'), { code: 'ENOTFOUND' })), 'offline')
+  assert.equal(failureReason(new Error('net::ERR_INTERNET_DISCONNECTED')), 'offline')
+  assert.equal(failureReason(new Error('HttpError: 403 Forbidden')), 'github')
+  assert.equal(failureReason(new Error('C:\\Users\\someone\\boom')), 'other')
+  assert.equal(failureReason(undefined), 'other')
+})
+test('copies that cannot update themselves say why', async () => {
+  assert.equal(manualReason({ packaged: true, platform: 'win32', packageType: 'nsis' }), undefined)
+  assert.equal(manualReason({ packaged: false, platform: 'win32', packageType: 'nsis' }), 'development')
+  assert.equal(manualReason({ packaged: true, platform: 'win32' }), 'not-installer')
+  assert.equal(manualReason({ packaged: true, platform: 'linux', packageType: 'deb' }), 'not-appimage')
+  assert.equal(manualReason({ packaged: true, platform: 'darwin' }), 'platform')
+  const updater = new EventEmitter()
+  const controller = new DesktopUpdates(updater, { supported: false, reason: 'not-installer', version: '0.1.0-alpha.5' })
+  assert.deepEqual(await controller.run('check'), { code: 'manual', current: '0.1.0-alpha.5', reason: 'not-installer' })
 })

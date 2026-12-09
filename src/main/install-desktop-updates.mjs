@@ -2,13 +2,15 @@ import { app, dialog, ipcMain, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DesktopUpdates, supportsAutomaticInstallation } from './desktop-updates.mjs'
+import { DesktopUpdates, manualReason, supportsAutomaticInstallation } from './desktop-updates.mjs'
 
 export function installDesktopUpdates (allowed) {
   let packageType
   try { packageType = readFileSync(join(process.resourcesPath, 'dd-package-type'), 'utf8') } catch {}
+  const install = { packaged: app.isPackaged, platform: process.platform, packageType: packageType?.trim(), appImage: process.env.APPIMAGE }
   const controller = new DesktopUpdates(electronUpdater.autoUpdater, {
-    supported: supportsAutomaticInstallation({ packaged: app.isPackaged, platform: process.platform, packageType, appImage: process.env.APPIMAGE }),
+    supported: supportsAutomaticInstallation(install),
+    reason: manualReason(install),
     version: app.getVersion(),
     confirmDownload: async version => (await dialog.showMessageBox({
       type: 'question',

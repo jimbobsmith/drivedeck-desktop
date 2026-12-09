@@ -6,10 +6,20 @@
     :aria-label="t('DDUpdates.Title')"
   >
     <p
+      v-if="!compact && status.current"
+    >
+      {{ t('DDUpdates.Installed', { version: status.current }) }}
+    </p>
+    <p
       role="status"
       aria-live="polite"
     >
       {{ message }}
+    </p>
+    <p
+      v-if="!compact && detail"
+    >
+      {{ detail }}
     </p>
     <template v-if="!compact">
       <p>{{ t('DDUpdates.Description') }}</p>
@@ -50,7 +60,7 @@ const busy = ref(false)
 const visible = computed(() => ['available', 'downloading', 'downloaded'].includes(status.value.code))
 const message = computed(() => {
   const messages = {
-    idle: t('DDUpdates.Version', { version: status.value.current ?? '' }),
+    idle: t('DDUpdates.NotChecked'),
     checking: t('DDUpdates.Checking'),
     current: t('DDUpdates.Current'),
     available: t('DDUpdates.Available', { version: status.value.version }),
@@ -60,6 +70,33 @@ const message = computed(() => {
     manual: t('DDUpdates.Manual')
   }
   return messages[status.value.code] ?? t('DDUpdates.Failed')
+})
+const REASONS = {
+  manual: {
+    development: () => t('DDUpdates.Reason.development'),
+    'not-installer': () => t('DDUpdates.Reason.not-installer'),
+    'not-appimage': () => t('DDUpdates.Reason.not-appimage'),
+    platform: () => t('DDUpdates.Reason.platform')
+  },
+  failed: {
+    offline: () => t('DDUpdates.Reason.offline'),
+    'no-release': () => t('DDUpdates.Reason.no-release'),
+    feed: () => t('DDUpdates.Reason.feed'),
+    metadata: () => t('DDUpdates.Reason.metadata'),
+    checksum: () => t('DDUpdates.Reason.checksum'),
+    signature: () => t('DDUpdates.Reason.signature'),
+    github: () => t('DDUpdates.Reason.github'),
+    other: () => t('DDUpdates.Reason.other')
+  }
+}
+const detail = computed(() => {
+  const { code, reason, checkedAt, latest } = status.value
+  const parts = []
+  const reasonText = Object.hasOwn(REASONS[code] ?? {}, reason) ? REASONS[code][reason] : undefined
+  if (reasonText) parts.push(reasonText())
+  if (code === 'current' && latest) parts.push(t('DDUpdates.Newest', { version: latest }))
+  if (checkedAt) parts.push(t('DDUpdates.CheckedAt', { time: new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }))
+  return parts.join(' ')
 })
 async function run(action) {
   if (busy.value && action !== 'status') return

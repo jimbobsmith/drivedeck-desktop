@@ -10,7 +10,23 @@ DDUpdates:
   Releases: Release notes and downloads
   Download: Download update
   Install: Restart and install
-  Version: DD FreeTube {version}
+  Installed: 'Installed: DD FreeTube {version}'
+  NotChecked: Not checked yet.
+  Newest: 'Newest release: {version}.'
+  CheckedAt: 'Checked at {time}.'
+  Reason:
+    development: This is a development build, which never updates itself.
+    not-installer: This copy was not installed with the Windows installer, so it cannot update itself. Install the newest release with the Windows installer once, and later updates will work from here.
+    not-appimage: Only the AppImage updates itself. Download the newest .deb from the releases page.
+    platform: This system has no automatic updates. Use the releases page.
+    offline: Could not reach GitHub.
+    no-release: GitHub listed no DD FreeTube release.
+    feed: GitHub's release list could not be read.
+    metadata: The newest release is missing its update file.
+    checksum: The download did not match its checksum and was thrown away.
+    signature: The download's signature did not match and was thrown away.
+    github: GitHub refused the request (often a rate limit). Try again later.
+    other: An unexpected error.
   Checking: Checking for DD FreeTube updates…
   Current: DD FreeTube is up to date.
   Available: DD FreeTube {version} is available.
