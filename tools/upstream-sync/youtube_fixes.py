@@ -98,6 +98,12 @@ def issue_body(url, pin_label, items):
     return "\n".join(lines)
 
 
+def empty_body(pin_label):
+    return (f"No unreleased upstream YouTube fix is waiting after the fork's pin (`{pin_label}`): each one listed"
+            " here was handled or arrived with a release. Close this issue; a new one opens when another fix lands.\n"
+            f"{MARK} -->")
+
+
 def listed(body):
     m = re.search(re.escape(MARK) + r"([^>]*)-->", body or "")
     return set(m.group(1).split()) if m else set()
@@ -126,7 +132,10 @@ def main():
 
     found = json.loads(gh("issue", "list", "--label", LABEL, "--state", "open", "--json", "number,body"))
     if not items:
-        return  # an open issue stays for a person to close
+        # An open issue stays for a person to close, but stops listing what is handled.
+        if found and listed(found[0]["body"]):
+            gh("issue", "edit", str(found[0]["number"]), "--body", empty_body(pin_label))
+        return
     body = issue_body(up["url"], pin_label, items)
     if not found:
         gh("label", "create", LABEL, "--color", "d93f0b", "--description", "Unreleased upstream YouTube fix", check=False)

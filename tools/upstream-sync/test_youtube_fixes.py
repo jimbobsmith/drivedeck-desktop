@@ -45,6 +45,7 @@ class IssueBody(unittest.TestCase):
         self.assertIn("https://github.com/FreeTubeApp/FreeTube/commit/" + "a" * 40, body)
         self.assertEqual(yf.listed("no marker"), set())
         self.assertEqual(yf.listed(None), set())
+        self.assertEqual(yf.listed(yf.empty_body("v0.26.0-beta")), set())
 
 
 if __name__ == "__main__":

@@ -34,6 +34,8 @@ jobs:
       # do not start other workflows, so without it the PR would have no CI checks.
       GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
       TARGET: ${{ inputs.target }}
+      # The checkout has an `upstream` remote, which gh would otherwise pick for issues and PRs.
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check out full history
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -52,6 +54,14 @@ jobs:
       - name: Merge newest upstream release
         run: python3 tools/upstream-sync/sync.py ${TARGET:+--target "$TARGET"}
 
+      - name: Back to main for the YouTube fix watch
+        # sync.py may leave a draft branch with a newer pin checked out; the watch
+        # reads the pin that main has.
+        if: ${{ !cancelled() }}
+        run: |
+          git merge --abort 2>/dev/null || true
+          git checkout -q -f origin/main
+          git clean -fdq
       - name: Test the YouTube fix watch
         id: youtube-fix-tests
         if: ${{ !cancelled() }}
