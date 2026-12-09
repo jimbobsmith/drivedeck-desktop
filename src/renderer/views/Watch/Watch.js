@@ -45,7 +45,7 @@ import {
 import { sortCaptions } from '../../helpers/player/utils'
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser'
 import { useI18n } from 'vue-i18n'
-import { blockFromPlayability, blockFromStreamError, decide, exitIpFromStreamingData, SwitchBudget } from '../../helpers/proton-block.mjs'
+import { blockFromPlayability, blockFromStreamError, blockWithoutWatchPage, decide, exitIpFromStreamingData, SwitchBudget } from '../../helpers/proton-block.mjs'
 
 // Automatic Proton VPN switches made from this window, across videos.
 const protonSwitchBudget = new SwitchBudget()
@@ -561,6 +561,15 @@ export default defineComponent({
           return
         }
 
+        if (blockWithoutWatchPage(result)) {
+          // Full captcha page: nothing else was returned, so reading the rest
+          // would fail with a parsing error and hide the block.
+          if (await this.showPlayabilityBlock(playabilityStatus, this.t('Video.IP block'))) {
+            return
+          }
+          throw new Error(this.t('Video.IP block'))
+        }
+
         this.adEndTimeUnixMs = adEndTimeUnixMs
 
         this.isFamilyFriendly = result.basic_info.is_family_safe
@@ -759,15 +768,7 @@ export default defineComponent({
             }
           }
 
-          const block = blockFromPlayability(playabilityStatus)
-          if (block) {
-            this.recordIdentityEvent('block', { kind: block })
-          }
-          if (block && await this.handleYoutubeBlock(block, 0)) {
-            // Switching or asking: show the block here, not another backend.
-            this.errorMessage = errorText
-            this.isLoading = false
-            this.updateTitle()
+          if (await this.showPlayabilityBlock(playabilityStatus, errorText)) {
             return
           }
 
@@ -1003,6 +1004,7 @@ export default defineComponent({
           this.getVideoInformationInvidious()
         } else {
           this.isLoading = false
+          this.updateTitle()
 
           if (!this.thumbnail) {
             this.thumbnail = this.getUnavailableVideoThumbnail()
@@ -1010,6 +1012,26 @@ export default defineComponent({
           this.errorMessage = err.message || err.toString()
         }
       }
+    },
+
+    /**
+     * Records a bot-check block and hands it to the Proton VPN switch.
+     * @returns {Promise<boolean>} true when the switch is running or asking,
+     * so the block is shown here and no other backend is tried.
+     */
+    showPlayabilityBlock: async function (playabilityStatus, errorText) {
+      const block = blockFromPlayability(playabilityStatus)
+      if (!block) {
+        return false
+      }
+      this.recordIdentityEvent('block', { kind: block })
+      if (!await this.handleYoutubeBlock(block, 0)) {
+        return false
+      }
+      this.errorMessage = errorText
+      this.isLoading = false
+      this.updateTitle()
+      return true
     },
 
     getVideoInformationInvidious: function () {

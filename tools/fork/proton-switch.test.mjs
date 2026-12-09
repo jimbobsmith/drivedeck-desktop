@@ -7,7 +7,7 @@ import {
   dbusTransport, parseBusctlReply, parseGdbusReply, parseStatusReply, parseSwitchReply,
   pipeTransport, ProtonSwitch, transportFor, unsupportedTransport
 } from '../../src/main/proton-switch.mjs'
-import { blockFromPlayability, blockFromStreamError, decide, SwitchBudget } from '../../src/renderer/helpers/proton-block.mjs'
+import { blockFromPlayability, blockFromStreamError, blockWithoutWatchPage, decide, SwitchBudget } from '../../src/renderer/helpers/proton-block.mjs'
 import { startProtonMock } from './proton-mock.mjs'
 
 let counter = 0
@@ -182,6 +182,18 @@ test('only the bot check counts as a block in the video information', () => {
   assert.equal(blockFromPlayability({ status: 'LOGIN_REQUIRED', reason: "Sign in to confirm you're not a bot" }), null)
   assert.equal(blockFromPlayability({ status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' }), null)
   assert.equal(blockFromPlayability({ status: 'OK' }), null)
+})
+
+test('a full captcha page counts as a block before the watch page is read', () => {
+  const bot = { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' }
+  assert.equal(blockWithoutWatchPage({ playability_status: bot }), 'ip-block')
+  assert.equal(blockWithoutWatchPage({ playability_status: bot, primary_info: null }), 'ip-block')
+  // With a watch page the usual later check handles it, after the page is shown.
+  assert.equal(blockWithoutWatchPage({ playability_status: bot, primary_info: { title: {} } }), null)
+  // A missing watch page alone is not a block (private, members-only, age check).
+  assert.equal(blockWithoutWatchPage({ playability_status: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' } }), null)
+  assert.equal(blockWithoutWatchPage({ playability_status: { status: 'OK' } }), null)
+  assert.equal(blockWithoutWatchPage(null), null)
 })
 
 test('stream errors count only for streams this computer fetched itself', () => {

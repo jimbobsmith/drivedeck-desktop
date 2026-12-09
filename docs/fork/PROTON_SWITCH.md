@@ -26,7 +26,10 @@ shows whether the Proton app was found and where it is connected, and offers
 ## What counts as a block
 
 - Local API playability `LOGIN_REQUIRED`/`UNPLAYABLE` with YouTube's bot check
-  ("Sign in to confirm you’re not a bot", "Please sign in").
+  ("Sign in to confirm you’re not a bot", "Please sign in"). This includes a
+  full captcha page, where YouTube sends the bot check and no watch page: it is
+  caught before the rest of the video information is read (as upstream FreeTube
+  #10162 does), so it counts as a block instead of ending in a parsing error.
 - A stream answering HTTP 429, or HTTP 403 while the watch session has not
   expired, when the stream comes from this computer (not proxied through
   Invidious).
