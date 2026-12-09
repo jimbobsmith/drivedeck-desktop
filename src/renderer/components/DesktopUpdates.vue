@@ -6,14 +6,25 @@
     :aria-label="t('DDUpdates.Title')"
   >
     <p
+      v-if="!compact && status.current"
+    >
+      {{ t('DDUpdates.Installed', { version: status.current }) }}
+    </p>
+    <p
       role="status"
       aria-live="polite"
     >
       {{ message }}
     </p>
+    <p
+      v-if="!compact && detail"
+    >
+      {{ detail }}
+    </p>
     <template v-if="!compact">
       <p>{{ t('DDUpdates.Description') }}</p>
       <FtButton
+        v-if="status.checks !== false"
         :label="t('DDUpdates.Check')"
         :disabled="busy"
         @click="run('check')"
@@ -24,7 +35,12 @@
       />
     </template>
     <FtButton
-      v-if="status.code === 'available'"
+      v-if="status.code === 'available' && status.manual"
+      :label="t('DDUpdates.DownloadPage')"
+      @click="run('releases')"
+    />
+    <FtButton
+      v-if="status.code === 'available' && !status.manual"
       :label="t('DDUpdates.Download')"
       :disabled="busy"
       @click="run('download')"
@@ -50,16 +66,45 @@ const busy = ref(false)
 const visible = computed(() => ['available', 'downloading', 'downloaded'].includes(status.value.code))
 const message = computed(() => {
   const messages = {
-    idle: t('DDUpdates.Version', { version: status.value.current ?? '' }),
+    idle: t('DDUpdates.NotChecked'),
     checking: t('DDUpdates.Checking'),
     current: t('DDUpdates.Current'),
     available: t('DDUpdates.Available', { version: status.value.version }),
     downloading: t('DDUpdates.Progress', { percent: status.value.percent ?? 0 }),
     downloaded: t('DDUpdates.Ready', { version: status.value.version }),
     failed: t('DDUpdates.Failed'),
-    manual: t('DDUpdates.Manual')
+    manual: status.value.checks ? t('DDUpdates.NotChecked') : t('DDUpdates.Manual')
   }
   return messages[status.value.code] ?? t('DDUpdates.Failed')
+})
+const REASONS = {
+  manual: {
+    development: () => t('DDUpdates.Reason.development'),
+    'not-installer': () => t('DDUpdates.Reason.not-installer'),
+    'not-appimage': () => t('DDUpdates.Reason.not-appimage'),
+    platform: () => t('DDUpdates.Reason.platform')
+  },
+  failed: {
+    offline: () => t('DDUpdates.Reason.offline'),
+    'no-release': () => t('DDUpdates.Reason.no-release'),
+    feed: () => t('DDUpdates.Reason.feed'),
+    metadata: () => t('DDUpdates.Reason.metadata'),
+    checksum: () => t('DDUpdates.Reason.checksum'),
+    signature: () => t('DDUpdates.Reason.signature'),
+    github: () => t('DDUpdates.Reason.github'),
+    other: () => t('DDUpdates.Reason.other')
+  }
+}
+const detail = computed(() => {
+  const { code, reason, checkedAt, latest, manual } = status.value
+  const parts = []
+  const failedText = code === 'failed' && Object.hasOwn(REASONS.failed, reason) ? REASONS.failed[reason] : undefined
+  if (failedText) parts.push(failedText())
+  const manualText = Object.hasOwn(REASONS.manual, manual ?? '') ? REASONS.manual[manual] : undefined
+  if (manualText) parts.push(manualText())
+  if (latest && !['available', 'downloaded'].includes(code)) parts.push(t('DDUpdates.Newest', { version: latest }))
+  if (checkedAt) parts.push(t('DDUpdates.CheckedAt', { time: new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }))
+  return parts.join(' ')
 })
 async function run(action) {
   if (busy.value && action !== 'status') return

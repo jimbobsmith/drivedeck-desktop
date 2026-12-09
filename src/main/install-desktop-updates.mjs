@@ -2,13 +2,18 @@ import { app, dialog, ipcMain, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DesktopUpdates, supportsAutomaticInstallation } from './desktop-updates.mjs'
+import { DesktopUpdates, manualReason, releasePageUrl, supportsAutomaticInstallation, supportsUpdateChecks } from './desktop-updates.mjs'
 
 export function installDesktopUpdates (allowed) {
   let packageType
   try { packageType = readFileSync(join(process.resourcesPath, 'dd-package-type'), 'utf8') } catch {}
+  let linuxPackageType
+  try { linuxPackageType = readFileSync(join(process.resourcesPath, 'package-type'), 'utf8').trim() } catch {}
+  const install = { packaged: app.isPackaged, platform: process.platform, packageType: packageType?.trim(), appImage: process.env.APPIMAGE, linuxPackageType }
   const controller = new DesktopUpdates(electronUpdater.autoUpdater, {
-    supported: supportsAutomaticInstallation({ packaged: app.isPackaged, platform: process.platform, packageType, appImage: process.env.APPIMAGE }),
+    supported: supportsAutomaticInstallation(install),
+    checks: supportsUpdateChecks(install),
+    reason: manualReason(install),
     version: app.getVersion(),
     confirmDownload: async version => (await dialog.showMessageBox({
       type: 'question',
@@ -32,7 +37,8 @@ export function installDesktopUpdates (allowed) {
   ipcMain.handle('dd-desktop-updates', async (event, action) => {
     if (event.senderFrame !== event.sender.mainFrame || !allowed(event.senderFrame?.url ?? '')) return { code: 'unauthorized' }
     if (action === 'releases') {
-      await shell.openExternal('https://github.com/jimbobsmith/drivedeck-desktop/releases')
+      const status = await controller.run('status')
+      await shell.openExternal(releasePageUrl(status.code === 'available' ? status.version : undefined))
       return controller.run('status')
     }
     return controller.run(action)
