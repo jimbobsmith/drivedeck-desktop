@@ -446,7 +446,7 @@ export default defineConfig([
     }
   },
   {
-    files: ['src/main/library-import/*.mjs', 'src/main/media-sync/*.mjs', 'src/main/desktop-*.mjs', 'src/main/install-desktop-updates.mjs', 'src/renderer/helpers/desktop-update-checks.mjs', 'src/main/proton-switch.mjs', 'src/main/install-proton-switch.mjs', 'src/renderer/helpers/proton-block.mjs', 'src/main/youtube-identity.mjs', 'tools/fork/proton-*.mjs', 'tools/fork/youtube-identity.test.mjs'],
+    files: ['src/main/library-import/*.mjs', 'src/main/media-sync/*.mjs', 'src/main/desktop-*.mjs', 'src/main/install-desktop-updates.mjs', 'src/renderer/helpers/desktop-update-checks.mjs', 'src/main/proton-switch.mjs', 'src/main/install-proton-switch.mjs', 'src/renderer/helpers/proton-block.mjs', 'src/main/youtube-identity.mjs', 'src/main/youtube-identity-log.mjs', 'src/renderer/helpers/identity-history.mjs', 'tools/fork/proton-*.mjs', 'tools/fork/youtube-identity.test.mjs', 'tools/fork/youtube-identity-log.test.mjs'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
   }
 ])

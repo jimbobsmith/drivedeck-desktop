@@ -666,8 +666,10 @@ export async function getLocalVideoInfo(id) {
 
   // based on the videoId
   let contentPoToken
+  let poTokenMs
 
   if (process.env.IS_ELECTRON) {
+    const poTokenStarted = Date.now()
     try {
       contentPoToken = await window.ftElectron.generatePoToken(
         id,
@@ -677,8 +679,18 @@ export async function getLocalVideoInfo(id) {
       )
 
       player.po_token = contentPoToken
+      poTokenMs = Date.now() - poTokenStarted
     } catch (error) {
       console.error('Local API, poToken generation failed', error)
+      // DD: the YouTube identity history keeps failed proof-of-origin tokens.
+      window.ftElectron.identityLog?.('record', {
+        type: 'token',
+        action: 'failed',
+        videoId: id,
+        visitorData: htmlExtracts.session?.context?.client?.visitorData,
+        message: String(error?.message ?? error),
+        ms: Date.now() - poTokenStarted
+      }).catch(() => {})
       throw error
     }
   }
@@ -793,7 +805,14 @@ export async function getLocalVideoInfo(id) {
 
   if ((info.playability_status.status === 'UNPLAYABLE' && (!hasTrailer || trailerIsAgeRestricted)) ||
     info.playability_status.status === 'LOGIN_REQUIRED') {
-    return { info, poToken: undefined, clientInfo, contentDisclosures: extractLocalContentDisclosures(info) }
+    return {
+      info,
+      poToken: undefined,
+      clientInfo,
+      contentDisclosures: extractLocalContentDisclosures(info),
+      // DD: a blocked load is exactly when the YouTube identity history needs the visitor.
+      identity: { visitorData: context?.client?.visitorData, poToken: !!contentPoToken, poTokenMs },
+    }
   }
 
   if (hasTrailer && info.playability_status.status !== 'OK') {
@@ -859,6 +878,12 @@ export async function getLocalVideoInfo(id) {
     clientInfo,
     adEndTimeUnixMs,
     contentDisclosures: extractLocalContentDisclosures(info),
+    // DD: for the YouTube identity history (the visitor id is hashed in the main process).
+    identity: {
+      visitorData: context?.client?.visitorData,
+      poToken: !!contentPoToken,
+      poTokenMs
+    },
   }
 }
 

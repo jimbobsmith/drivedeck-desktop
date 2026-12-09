@@ -45,7 +45,7 @@ import {
 import { sortCaptions } from '../../helpers/player/utils'
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser'
 import { useI18n } from 'vue-i18n'
-import { blockFromPlayability, blockFromStreamError, decide, SwitchBudget } from '../../helpers/proton-block.mjs'
+import { blockFromPlayability, blockFromStreamError, decide, exitIpFromStreamingData, SwitchBudget } from '../../helpers/proton-block.mjs'
 
 // Automatic Proton VPN switches made from this window, across videos.
 const protonSwitchBudget = new SwitchBudget()
@@ -186,6 +186,12 @@ export default defineComponent({
       /** What the Proton VPN switch for a blocked stream is doing, or null. */
       protonSwitch: null,
       protonSwitchRun: 0,
+      /** Visitor id, proof-of-origin and exit address of this load, for the YouTube identity history. */
+      identityInfo: null,
+      /** The last position seen, to add up how long has actually played. */
+      identityPlayFrom: null,
+      identityPlayedSeconds: 0,
+      identityPlayRecorded: false,
       /** @type {string[]|null} */
       customErrorIcon: null,
       videoGenreIsMusic: false,
@@ -454,6 +460,10 @@ export default defineComponent({
       this.customErrorIcon = null
       this.protonSwitch = null
       this.protonSwitchRun++
+      this.identityInfo = null
+      this.identityPlayFrom = null
+      this.identityPlayedSeconds = 0
+      this.identityPlayRecorded = false
       this.videoGenreIsMusic = false
       this.streamingDataExpiryDate = null
       this.updateTitle()
@@ -532,6 +542,10 @@ export default defineComponent({
       try {
         const videoInfo = await getLocalVideoInfo(this.videoId)
         const { info: result, poToken, clientInfo, adEndTimeUnixMs, contentDisclosures } = videoInfo
+        this.identityInfo = { ...videoInfo.identity, ip: exitIpFromStreamingData(result.streaming_data) }
+        this.identityPlayFrom = null
+        this.identityPlayedSeconds = 0
+        this.identityPlayRecorded = false
         this.contentDisclosures = contentDisclosures || null
 
         const playabilityStatus = result.playability_status
@@ -746,6 +760,9 @@ export default defineComponent({
           }
 
           const block = blockFromPlayability(playabilityStatus)
+          if (block) {
+            this.recordIdentityEvent('block', { kind: block })
+          }
           if (block && await this.handleYoutubeBlock(block, 0)) {
             // Switching or asking: show the block here, not another backend.
             this.errorMessage = errorText
@@ -996,6 +1013,8 @@ export default defineComponent({
     },
 
     getVideoInformationInvidious: function () {
+      // Invidious streams come from another address: not part of this computer's history.
+      this.identityInfo = null
       if (this.firstLoad) {
         this.isLoading = true
       }
@@ -1255,6 +1274,7 @@ export default defineComponent({
      */
     handlePlayerTimeupdate: function (currentSeconds) {
       this.updateCurrentChapter(currentSeconds)
+      this.noteIdentityPlayback(currentSeconds)
       // While playing, also save the position every two minutes, so it is not lost if the
       // computer is left with the video open and another device continues it.
       const now = Date.now()
@@ -2037,8 +2057,14 @@ export default defineComponent({
 
     handleStreamBlock: function (httpStatus, resumeAt) {
       // Only called once an expired watch session has been ruled out.
-      const kind = blockFromStreamError({ httpStatus, expired: false, streamsFromThisComputer: !this.proxyVideos })
+      // A local load always streams from this computer (the proxy setting is
+      // for Invidious); an Invidious load does unless it proxies.
+      const kind = blockFromStreamError({ httpStatus, expired: false, streamsFromThisComputer: !!this.identityInfo || !this.proxyVideos })
       if (kind) {
+        if (this.identityInfo) {
+          // Only this computer's own local loads go into its history.
+          this.recordIdentityEvent('block', { kind })
+        }
         this.handleYoutubeBlock(kind, resumeAt)
       }
     },
@@ -2103,7 +2129,7 @@ export default defineComponent({
 
       let result
       try {
-        result = await window.ftElectron.protonSwitch('switch')
+        result = await window.ftElectron.protonSwitch('switch', { automatic })
       } catch (error) {
         result = { code: 'failed', message: error?.message ?? String(error) }
       }
@@ -2158,6 +2184,50 @@ export default defineComponent({
         }
       }
       await this.reloadView()
+    },
+
+    /**
+     * Playback counts as working once 3 seconds have actually played, once per
+     * load, and only for local loads (streams this computer fetched from
+     * YouTube itself). Seeks and jumps do not count as playing.
+     * @param {number} currentSeconds
+     */
+    noteIdentityPlayback: function (currentSeconds) {
+      if (this.identityPlayRecorded || !this.identityInfo) {
+        return
+      }
+      const last = this.identityPlayFrom
+      this.identityPlayFrom = currentSeconds
+      const step = last === null ? 0 : currentSeconds - last
+      // timeupdate fires a few times a second while playing; a bigger step is a seek.
+      if (step > 0 && step <= 1.5) {
+        this.identityPlayedSeconds += step
+      }
+      if (this.identityPlayedSeconds >= 3) {
+        this.identityPlayRecorded = true
+        this.recordIdentityEvent('play', {
+          poToken: this.identityInfo.poToken === true,
+          poTokenMs: this.identityInfo.poTokenMs
+        })
+      }
+    },
+
+    /**
+     * Add to the local YouTube identity history (Settings > YouTube identity history).
+     * @param {'block' | 'play'} type
+     * @param {object} details
+     */
+    recordIdentityEvent: function (type, details) {
+      if (!process.env.IS_ELECTRON) {
+        return
+      }
+      window.ftElectron.identityLog?.('record', {
+        type,
+        videoId: this.videoId,
+        visitorData: this.identityInfo?.visitorData,
+        ip: this.identityInfo?.ip,
+        ...details
+      })?.catch(() => {})
     },
 
     onProtonSwitchDismissed: function () {

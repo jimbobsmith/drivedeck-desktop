@@ -135,6 +135,7 @@ async function main () {
       if (!watch.thumbnail) watch.thumbnail = watch.getUnavailableVideoThumbnail()
       watch.errorMessage = watch.t('Video.IP block')
       watch.isLoading = false
+      watch.recordIdentityEvent('block', { kind: 'ip-block' })
       watch.handleYoutubeBlock('ip-block', 42)
       return true
     }) }
@@ -234,6 +235,26 @@ async function main () {
     await page.waitForSelector('text=is not running on this computer', { timeout: 10000 })
     const buttons = await page.locator('.protonSwitch button').allInnerTexts()
     await step('watch-unavailable', { buttons })
+
+    // 6. The YouTube identity history kept the blocks, switches and resets.
+    // No video can play here, so two plays are added the way the Watch page
+    // adds them (addresses from the documentation range).
+    await page.evaluate(async () => {
+      await window.ftElectron.identityLog('record', { type: 'play', videoId: 'aqz-KE-bpKQ', ip: '192.0.2.20', visitorData: 'example-visitor', poToken: true, poTokenMs: 1800 })
+      await window.ftElectron.identityLog('record', { type: 'play', videoId: 'jNQXAC9IVRw', ip: '192.0.2.20', visitorData: 'example-visitor', poToken: true, poTokenMs: 1500 })
+    })
+    const history = await page.evaluate(() => window.ftElectron.identityLog('view'))
+    const counts = history.events.reduce((all, event) => ({ ...all, [event.type]: (all[event.type] ?? 0) + 1 }), {})
+    const switched = history.events.filter(event => event.type === 'switch' && event.result === 'switched')
+    if (switched.length !== 3) throw new Error(`expected 3 switches in the history, saw ${switched.length}`)
+    if ((counts.reset ?? 0) !== 3) throw new Error(`expected 3 identity resets in the history, saw ${counts.reset}`)
+    if ((counts.block ?? 0) < 3) throw new Error(`expected 3 blocks in the history, saw ${counts.block}`)
+    if (JSON.stringify(history).includes('example-visitor')) throw new Error('a raw visitor id reached the history')
+    await page.evaluate(() => { location.hash = '#/settings' })
+    await page.locator('text=YouTube identity history').first().click({ timeout: 30000 }).catch(() => {})
+    await page.waitForSelector('text=Events, newest first', { timeout: 30000 })
+    await page.locator('text=YouTube identity history').first().scrollIntoViewIfNeeded().catch(() => {})
+    await step('settings-identity-history', { counts, automatic: switched.filter(event => event.automatic).length })
 
     report.result = 'passed'
   } catch (error) {

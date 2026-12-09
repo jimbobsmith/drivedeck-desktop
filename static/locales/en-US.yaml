@@ -1407,3 +1407,52 @@ ProtonSwitch:
   SwitchAgain: Switch server
   ReloadVideo: Reload video
   CheckAgain: Check again
+IdentityHistory:
+  Title: YouTube identity history
+  Description: What happened to this computer's YouTube identity, kept only on this computer. YouTube blocks, Proton VPN switches, identity resets, failed proof-of-origin tokens and videos that played. The address is the one YouTube itself put in its stream links. Visitor ids and tokens are never saved, only a short code that changes when they change. YouTube publishes no reputation for addresses, so the verdicts come from this record.
+  Loading: Reading the history…
+  Empty: Nothing recorded yet. Play a video to start the history.
+  Now: 'Now on {where}.'
+  UnknownAddress: an unknown address
+  SinceSwitch: '{duration} since the last switch.'
+  CurrentClean: 'This address: {plays} played, never blocked.'
+  CurrentBlocked: 'This address: {plays} played, {blocks} blocked ({verdict}).'
+  Addresses: Addresses
+  Verdict: Verdict
+  Server: Server
+  Address: Address
+  Played: Played
+  Blocked: Blocked
+  Worked: Worked
+  TimeToBlock: Time to first block
+  LastBlock: Last block
+  VerdictGood: Good
+  VerdictBlocked: Blocked in the last day
+  VerdictMixed: Blocked before
+  VerdictNew: Not enough plays
+  Events: Events, newest first
+  KindBotCheck: bot check
+  KindRateLimit: too many requests (429)
+  KindStream403: stream refused (403)
+  AfterSwitch: '{duration} after the switch.'
+  Visitor: 'Visitor {hash}.'
+  OldVisitor: 'Old visitor cookie {hash}.'
+  TokenMade: 'Proof-of-origin token made in {duration}.'
+  EventBlock: 'YouTube blocked {video} ({kind}) on {where}.'
+  EventPlay: 'Played {video} on {where}.'
+  Automatic: automatic
+  ByHand: asked by you
+  NewServer: a new server
+  EventSwitched: 'Switched from {from} to {to} ({how}, took {duration}).'
+  EventSwitchFailed: 'Switch did not happen ({how}): {message}'
+  EventSwitchNoAnswer: 'The Proton VPN app did not answer the switch ({how}).'
+  EventSwitchOther: 'Switch not possible ({how}): {result}.'
+  EventReset: 'Forgot the YouTube identity: {cookies} cookies, cached pages and the proof-of-origin session.'
+  ResetFailed: 'These steps failed: {steps}.'
+  EventTokenFailed: 'Could not make a proof-of-origin token for {video}: {message}'
+  ShowAll: Show all {count} events
+  ShowRecent: Show recent events only
+  Copy: Copy history
+  Copied: History copied
+  Clear: Clear history
+  ClearQuestion: Clear the YouTube identity history on this computer?
