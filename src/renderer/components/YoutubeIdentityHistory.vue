@@ -61,7 +61,9 @@
           </tbody>
         </table>
       </div>
+    </template>
 
+    <template v-if="view.events.length > 0">
       <h4>{{ t('IdentityHistory.Events') }}</h4>
       <ol class="events">
         <li

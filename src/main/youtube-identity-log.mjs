@@ -42,7 +42,8 @@ export function sanitize (event) {
   const where = {
     server: text(event.server, 40),
     ip: cleanIp(event.ip),
-    sinceSwitchMs: number(event.sinceSwitchMs)
+    sinceSwitchMs: number(event.sinceSwitchMs),
+    stint: number(event.stint)
   }
   switch (event.type) {
     case 'block':
@@ -58,7 +59,8 @@ export function sanitize (event) {
         fromIp: cleanIp(event.fromIp),
         server: text(event.server, 40),
         ms: number(event.ms),
-        message: text(event.message, 160)
+        message: text(event.message, 160),
+        stint: number(event.stint)
       }
     case 'reset':
       return {
@@ -68,7 +70,7 @@ export function sanitize (event) {
         failed: Array.isArray(event.failed) ? event.failed.map(item => text(item, 20)).filter(Boolean) : []
       }
     case 'token':
-      return { ...base, ...where, action: text(event.action, 20), visitor: text(event.visitor, 8), ms: number(event.ms), message: text(event.message, 160) }
+      return { ...base, ...where, action: text(event.action, 20), videoId: text(event.videoId, 20), visitor: text(event.visitor, 8), ms: number(event.ms), message: text(event.message, 160) }
   }
   return null
 }
@@ -85,6 +87,18 @@ function median (values) {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
   return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2)
+}
+
+/**
+ * The stint of each event, in time order: the stored one, or for events
+ * without one, counted from successful switches.
+ */
+function stintCounter () {
+  let counted = 0
+  return event => {
+    if (event.type === 'switch' && event.result === 'switched') counted++
+    return Number.isFinite(event.stint) ? event.stint : counted
+  }
 }
 
 /**
@@ -110,17 +124,19 @@ export function summarize (events, now = Date.now()) {
   // the time-to-block that address earned. A block can come before YouTube
   // showed the address (a bot check has no stream links), so events of a
   // stint without an address take the one the stint learned later.
+  // Each event carries the stint it belongs to (a Quick switch, or the
+  // address or server changing outside DD FreeTube, starts a new one).
   const sorted = [...events].sort((a, b) => a.at - b.at)
+  const stintOf = stintCounter()
   const stintIp = new Map()
-  let stint = 0
   for (const event of sorted) {
-    if (event.type === 'switch' && event.result === 'switched') stint++
-    else if (event.ip && !stintIp.has(stint)) stintIp.set(stint, { ip: event.ip, server: event.server })
+    const stint = stintOf(event)
+    if (event.type !== 'switch' && event.ip && !stintIp.has(stint)) stintIp.set(stint, { ip: event.ip, server: event.server })
   }
-  stint = 0
+  const stintOfAgain = stintCounter()
   const blockedStints = new Set()
   for (const original of sorted) {
-    if (original.type === 'switch' && original.result === 'switched') stint++
+    const stint = stintOfAgain(original)
     const learned = stintIp.get(stint)
     const event = !original.ip && learned && (!original.server || original.server === learned.server)
       ? { ...original, ip: learned.ip }
@@ -133,7 +149,8 @@ export function summarize (events, now = Date.now()) {
       const item = entry(event)
       item.blocks++
       item.lastBlockAt = event.at
-      if (!blockedStints.has(stint) && Number.isFinite(event.sinceSwitchMs) && stint > 0) {
+      // Only a stint started by a switch has a time since the switch.
+      if (!blockedStints.has(stint) && Number.isFinite(event.sinceSwitchMs)) {
         blockedStints.add(stint)
         item.timesToBlock.push(event.sinceSwitchMs)
       }
@@ -168,7 +185,7 @@ export class IdentityLog {
     this.max = max
     this.onChange = onChange
     this.events = []
-    this.current = { server: '', ip: '', since: null, visitor: '' }
+    this.current = { server: '', ip: '', since: null, visitor: '', stint: 0 }
     this.loaded = null
     this.writing = Promise.resolve()
   }
@@ -186,7 +203,8 @@ export class IdentityLog {
               server: text(saved.current.server, 40),
               ip: cleanIp(saved.current.ip),
               since: number(saved.current.since) ?? null,
-              visitor: text(saved.current.visitor, 8)
+              visitor: text(saved.current.visitor, 8),
+              stint: number(saved.current.stint) ?? 0
             }
           }
         } catch {
@@ -223,9 +241,10 @@ export class IdentityLog {
     if (!name || name === this.current.server) return
     const changed = this.current.server !== ''
     this.current = changed
-      ? { server: name, ip: '', since: null, visitor: '' }
+      ? { server: name, ip: '', since: null, visitor: '', stint: this.current.stint + 1 }
       : { ...this.current, server: name }
     await this.save()
+    this.onChange()
   }
 
   async record (raw) {
@@ -237,12 +256,13 @@ export class IdentityLog {
       if (seen && this.current.ip && seen !== this.current.ip) {
         // The address changed without a switch from DD FreeTube (the VPN was
         // changed by hand): the server we knew no longer applies.
-        this.current = { server: '', ip: seen, since: null, visitor: '' }
+        this.current = { server: '', ip: seen, since: null, visitor: '', stint: this.current.stint + 1 }
       }
       // Fill in where this happened from what is known now.
       event.server ||= this.current.server
       event.ip = cleanIp(event.ip) || this.current.ip
       if (this.current.since !== null) event.sinceSwitchMs = at - this.current.since
+      event.stint = this.current.stint
     }
     if (event.type === 'switch') {
       event.fromServer = this.current.server
@@ -252,7 +272,8 @@ export class IdentityLog {
     if (!clean) return null
     if (clean.type === 'switch' && clean.result === 'switched') {
       // A new address: YouTube tells us which one with the next stream URL.
-      this.current = { server: clean.server, ip: '', since: at, visitor: '' }
+      clean.stint = this.current.stint + 1
+      this.current = { server: clean.server, ip: '', since: at, visitor: '', stint: clean.stint }
     } else {
       this.note(clean)
     }

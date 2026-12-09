@@ -27,7 +27,7 @@ test('shortHash is 8 hex digits and never the value itself', () => {
 
 test('sanitize keeps only known fields, so no token or cookie value is stored', () => {
   const clean = sanitize({ type: 'play', at: 5, videoId: 'abc', visitor: 'deadbeef', poToken: true, token: 'SECRET', cookies: 'SID=1', visitorData: 'raw' })
-  assert.deepEqual(Object.keys(clean).sort(), ['at', 'ip', 'poToken', 'poTokenMs', 'server', 'sinceSwitchMs', 'type', 'videoId', 'visitor'].sort())
+  assert.deepEqual(Object.keys(clean).sort(), ['at', 'ip', 'poToken', 'poTokenMs', 'server', 'sinceSwitchMs', 'stint', 'type', 'videoId', 'visitor'].sort())
   assert.ok(!JSON.stringify(clean).includes('SECRET'))
   assert.ok(!JSON.stringify(clean).includes('raw'))
   assert.equal(sanitize({ type: 'nonsense' }), null)
@@ -74,7 +74,7 @@ test('a switch starts a new address; plays and blocks are filled in with it', as
   const sw = view.events.find(e => e.type === 'switch')
   assert.equal(sw.fromIp, '192.0.2.1')
   assert.equal(sw.automatic, true)
-  assert.deepEqual(view.current, { server: 'CA#12', ip: '192.0.2.50', since: 1_060_000, visitor: '' })
+  assert.deepEqual(view.current, { server: 'CA#12', ip: '192.0.2.50', since: 1_060_000, visitor: '', stint: 1 })
 
   const [newest, older] = view.addresses
   assert.equal(newest.ip, '192.0.2.50')
@@ -99,7 +99,7 @@ test('an address change without a switch forgets the server and the switch time'
   await log.record({ type: 'play', videoId: 'a', ip: '192.0.2.1' })
   await log.record({ type: 'play', videoId: 'b', ip: '192.0.2.2' })
   const view = await log.view()
-  assert.deepEqual(view.current, { server: '', ip: '192.0.2.2', since: null, visitor: '' })
+  assert.deepEqual(view.current, { server: '', ip: '192.0.2.2', since: null, visitor: '', stint: 2 })
   assert.equal(view.events[0].server, '')
 })
 
@@ -107,9 +107,33 @@ test('a server reported by the Proton app replaces a different one', async () =>
   const log = new IdentityLog({ store: memoryStore(), now: clock() })
   await log.record({ type: 'play', videoId: 'a', ip: '192.0.2.1' })
   await log.observeServer('US#5')
-  assert.deepEqual((await log.view()).current, { server: 'US#5', ip: '192.0.2.1', since: null, visitor: '' }, 'first server name keeps the address')
+  assert.deepEqual((await log.view()).current, { server: 'US#5', ip: '192.0.2.1', since: null, visitor: '', stint: 0 }, 'first server name keeps the address')
   await log.observeServer('CH#3')
-  assert.deepEqual((await log.view()).current, { server: 'CH#3', ip: '', since: null, visitor: '' })
+  assert.deepEqual((await log.view()).current, { server: 'CH#3', ip: '', since: null, visitor: '', stint: 1 })
+})
+
+test('a server changed by hand starts its own stint, so a block before its address is learned lands on it', async () => {
+  let changes = 0
+  const log = new IdentityLog({ store: memoryStore(), now: clock(), onChange: () => { changes++ } })
+  await log.observeServer('A#1')
+  await log.record({ type: 'play', videoId: 'a', ip: '192.0.2.1' })
+  const before = changes
+  await log.observeServer('B#2')
+  assert.equal(changes, before + 1, 'Settings hears about the new server')
+  await log.record({ type: 'block', kind: 'ip-block', videoId: 'b' })
+  await log.record({ type: 'play', videoId: 'c', ip: '192.0.2.2' })
+  const byKey = Object.fromEntries((await log.view()).addresses.map(item => [item.key, item]))
+  assert.equal(byKey['192.0.2.2'].blocks, 1)
+  assert.equal(byKey['192.0.2.2'].plays, 1)
+  assert.equal(byKey['192.0.2.1'].blocks, 0)
+  assert.equal(byKey['server:B#2'], undefined)
+  assert.equal(byKey['192.0.2.2'].medianTimeToBlockMs, null, 'no Quick switch, so no time since one')
+})
+
+test('a failed token keeps its video id', async () => {
+  const log = new IdentityLog({ store: memoryStore(), now: clock() })
+  await log.record({ type: 'token', action: 'failed', videoId: 'abc', message: 'BotGuard failed' })
+  assert.equal((await log.view()).events[0].videoId, 'abc')
 })
 
 test('the history keeps only the newest events', async () => {

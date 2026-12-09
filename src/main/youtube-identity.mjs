@@ -59,7 +59,11 @@ function cookieUrl (cookie) {
  *   was removed (or ''), and the clean-up steps that failed
  */
 export async function resetYoutubeIdentity ({ session, clearPoTokenSession }) {
-  const all = await session.cookies.get({}).catch(() => [])
+  const failed = []
+  const all = await session.cookies.get({}).catch(() => {
+    failed.push('cookie-read')
+    return []
+  })
   const mine = all.filter(cookie => isYoutubeCookieDomain(cookie.domain))
   // Only a hash is kept, for the history: enough to see the visitor id changed.
   const visitorCookie = shortHash(mine.find(cookie => cookie.name === 'VISITOR_INFO1_LIVE')?.value ?? '')
@@ -73,7 +77,6 @@ export async function resetYoutubeIdentity ({ session, clearPoTokenSession }) {
 
   // Each clean-up is independent: one failing must not skip the others, and above
   // all must not skip putting the consent cookies back.
-  const failed = []
   const attempt = async (name, work) => { try { await work() } catch { failed.push(name) } }
   // Cached pages and service worker state from the old address.
   await attempt('cache', () => session.clearCache())

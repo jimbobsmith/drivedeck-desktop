@@ -805,7 +805,14 @@ export async function getLocalVideoInfo(id) {
 
   if ((info.playability_status.status === 'UNPLAYABLE' && (!hasTrailer || trailerIsAgeRestricted)) ||
     info.playability_status.status === 'LOGIN_REQUIRED') {
-    return { info, poToken: undefined, clientInfo, contentDisclosures: extractLocalContentDisclosures(info) }
+    return {
+      info,
+      poToken: undefined,
+      clientInfo,
+      contentDisclosures: extractLocalContentDisclosures(info),
+      // DD: a blocked load is exactly when the YouTube identity history needs the visitor.
+      identity: { visitorData: context?.client?.visitorData, poToken: !!contentPoToken, poTokenMs },
+    }
   }
 
   if (hasTrailer && info.playability_status.status !== 'OK') {

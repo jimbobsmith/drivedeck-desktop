@@ -83,6 +83,14 @@ test('a cookie that cannot be removed does not stop the rest of the reset', asyn
   assert.ok(session.log.some(entry => entry[0] === 'clearCache'))
 })
 
+test('a cookie list that cannot be read is reported as failed', async () => {
+  const session = fakeSession([])
+  session.cookies.get = async () => { throw new Error('store locked') }
+  const result = await resetYoutubeIdentity({ session })
+  assert.ok(result.failed.includes('cookie-read'))
+  assert.ok(session.log.some(entry => entry[0] === 'clearCache'), 'the other steps still run')
+})
+
 test('a failing clean-up still restores the consent cookies and runs the rest', async () => {
   const session = fakeSession([cookie('.youtube.com', 'VISITOR_INFO1_LIVE')])
   session.clearCache = async () => { throw new Error('cache busy') }

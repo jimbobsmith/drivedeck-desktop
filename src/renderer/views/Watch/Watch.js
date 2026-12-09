@@ -188,8 +188,9 @@ export default defineComponent({
       protonSwitchRun: 0,
       /** Visitor id, proof-of-origin and exit address of this load, for the YouTube identity history. */
       identityInfo: null,
-      /** The position playback started from, until it has played long enough to count. */
+      /** The last position seen, to add up how long has actually played. */
       identityPlayFrom: null,
+      identityPlayedSeconds: 0,
       identityPlayRecorded: false,
       /** @type {string[]|null} */
       customErrorIcon: null,
@@ -461,6 +462,7 @@ export default defineComponent({
       this.protonSwitchRun++
       this.identityInfo = null
       this.identityPlayFrom = null
+      this.identityPlayedSeconds = 0
       this.identityPlayRecorded = false
       this.videoGenreIsMusic = false
       this.streamingDataExpiryDate = null
@@ -542,6 +544,7 @@ export default defineComponent({
         const { info: result, poToken, clientInfo, adEndTimeUnixMs, contentDisclosures } = videoInfo
         this.identityInfo = { ...videoInfo.identity, ip: exitIpFromStreamingData(result.streaming_data) }
         this.identityPlayFrom = null
+        this.identityPlayedSeconds = 0
         this.identityPlayRecorded = false
         this.contentDisclosures = contentDisclosures || null
 
@@ -2054,9 +2057,14 @@ export default defineComponent({
 
     handleStreamBlock: function (httpStatus, resumeAt) {
       // Only called once an expired watch session has been ruled out.
-      const kind = blockFromStreamError({ httpStatus, expired: false, streamsFromThisComputer: !this.proxyVideos })
+      // A local load always streams from this computer (the proxy setting is
+      // for Invidious); an Invidious load does unless it proxies.
+      const kind = blockFromStreamError({ httpStatus, expired: false, streamsFromThisComputer: !!this.identityInfo || !this.proxyVideos })
       if (kind) {
-        this.recordIdentityEvent('block', { kind })
+        if (this.identityInfo) {
+          // Only this computer's own local loads go into its history.
+          this.recordIdentityEvent('block', { kind })
+        }
         this.handleYoutubeBlock(kind, resumeAt)
       }
     },
@@ -2179,19 +2187,23 @@ export default defineComponent({
     },
 
     /**
-     * Playback counts as working once it has advanced 3 seconds, once per load,
-     * and only for streams this computer fetched from YouTube itself.
+     * Playback counts as working once 3 seconds have actually played, once per
+     * load, and only for local loads (streams this computer fetched from
+     * YouTube itself). Seeks and jumps do not count as playing.
      * @param {number} currentSeconds
      */
     noteIdentityPlayback: function (currentSeconds) {
-      if (this.identityPlayRecorded || !this.identityInfo || this.proxyVideos) {
+      if (this.identityPlayRecorded || !this.identityInfo) {
         return
       }
-      if (this.identityPlayFrom === null || currentSeconds < this.identityPlayFrom) {
-        this.identityPlayFrom = currentSeconds
-        return
+      const last = this.identityPlayFrom
+      this.identityPlayFrom = currentSeconds
+      const step = last === null ? 0 : currentSeconds - last
+      // timeupdate fires a few times a second while playing; a bigger step is a seek.
+      if (step > 0 && step <= 1.5) {
+        this.identityPlayedSeconds += step
       }
-      if (currentSeconds - this.identityPlayFrom >= 3) {
+      if (this.identityPlayedSeconds >= 3) {
         this.identityPlayRecorded = true
         this.recordIdentityEvent('play', {
           poToken: this.identityInfo.poToken === true,
