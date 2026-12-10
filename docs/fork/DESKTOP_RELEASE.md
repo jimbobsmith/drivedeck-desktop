@@ -71,7 +71,7 @@ manifest signing key; release account compromise is outside those guarantees.
 
 ## Build, evidence and publication
 
-Use Node 24.18.0, pnpm 10.34.7 and `pnpm install --frozen-lockfile`. Keep caches
+Use Node 24.24.0 (the 9 Dec 2026 security release), pnpm 10.34.7 and `pnpm install --frozen-lockfile`. Keep caches
 and disposable profiles under D:/tmp/dd locally. The baseline source remains
 documented in [BASELINE.md](BASELINE.md); do not replace its historical evidence.
 
