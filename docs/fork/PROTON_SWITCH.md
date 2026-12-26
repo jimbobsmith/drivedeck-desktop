@@ -1,9 +1,9 @@
 # Proton VPN switch on a YouTube block
 
-When YouTube blocks the address DD FreeTube plays from, DD FreeTube can ask
+When YouTube shows an explicit bot check, DD FreeTube can ask
 the Proton API client (jimbobsmith/protonvpn-linux-ui) running on the same
 computer for a Quick switch, wait until that client reports the new tunnel is
-up, and continue the video where it stopped. The Proton client chooses the
+up, check reachability and retry the video where it stopped. The Proton client chooses the
 server (its oldest last-connected favorite that is not the current one).
 DD FreeTube never picks servers, holds Proton credentials, or changes Proton
 settings.
@@ -23,22 +23,24 @@ The setting is device-local (not exported with settings). The section also
 shows whether the Proton app was found and where it is connected, and offers
 **Switch server now** only when a switch can start.
 
-## What counts as a block
+## When a switch can run
 
-- Local API playability `LOGIN_REQUIRED`/`UNPLAYABLE` with YouTube's bot check
-  ("Sign in to confirm you’re not a bot", "Please sign in"). This includes a
-  full captcha page, where YouTube sends the bot check and no watch page: it is
-  caught before the rest of the video information is read (as upstream FreeTube
-  #10162 does), so it counts as a block instead of ending in a parsing error.
-- A stream answering HTTP 429, or HTTP 403 while the watch session has not
-  expired, when the stream comes from this computer (not proxied through
-  Invidious).
+Only the local API playability response with status `LOGIN_REQUIRED` or
+`UNPLAYABLE` and the explicit YouTube bot check is eligible. A generic sign-in
+request, HTTP 403 and HTTP 429 do not identify a bad VPN address. For a direct
+stream refusal the player offers **Reload video** at the same position without
+a server change. On a rate limit, wait before retrying. Expired sessions,
+proxied streams and the **Do nothing** mode keep their normal handling.
 
-With "Switch automatically", at most two automatic switches run for one video
-and four in 15 minutes per window; after that the page says automatic switching
-is paused and offers **Switch server**. A switch the user asks for is never
-limited. One switch runs at a time for the whole app; a second window waits for
-the same result.
+Automatic mode starts at most one switch per video and four total in a rolling
+15 minutes across all windows. The app counts requests actually started, even
+if the VPN fails to answer. A second window may join the same request but a
+stale status reply cannot start another switch. Explicit manual switches remain
+available.
+
+A manual or SABR reload updates the timestamp once. A changed URL reloads via
+the route watcher. A duplicate URL reloads in place. Navigating away invalidates
+the previous video's pending requests.
 
 ## The Proton client's local request
 
@@ -55,6 +57,11 @@ reply can take a few minutes and that a caller timeout is not a result, so DD
 FreeTube waits up to 10 minutes and then says "did not answer", not "failed".
 After a switch it drops pooled connections and cached DNS answers and waits up
 to 20 seconds for `https://www.youtube.com/generate_204` before reloading.
+Only a direct HTTP 204 passes this check. An HTTP error ends it immediately.
+Transport errors can retry within the deadline. A failed check leaves the
+video paused with **Reload video** available. A tunnel reply records only the
+VPN result. A 204 confirms connectivity, and only actual playback confirms
+that the stream works.
 
 Code: `src/main/proton-switch.mjs` (transports and the one-at-a-time switch),
 `src/main/install-proton-switch.mjs` (IPC, network settle),
@@ -92,7 +99,7 @@ happened to the YouTube identity (`src/main/youtube-identity-log.mjs`,
 
 | Event | Recorded when | Holds |
 | --- | --- | --- |
-| Block | The bot check, or a 429/403 stream error from this computer | Kind, video, server, address, time since the last switch, visitor hash |
+| Block | The explicit bot check (older versions also recorded stream errors) | Kind, video, server, address, time since the last switch, visitor hash |
 | Switch | Every Quick switch DD FreeTube asked for, once however many windows waited | Result, automatic or asked by the user, from server/address, to server, how long it took, the Proton message |
 | Reset | After each switch | Cookies removed, a hash of the old visitor id cookie, steps that failed |
 | Token | A proof-of-origin token could not be made | Video, visitor hash, the error |
@@ -158,3 +165,15 @@ On Windows use a pipe path such as `\\.\pipe\dd-proton-mock`.
 
 Not proven by these: a real YouTube block, the real Proton client's reply, and
 real playback after a real switch. Those need a device check.
+
+## Regression checks for #60
+
+Run the Proton switch test suite with Node 24. The tests use a local mock,
+an in-memory router, stubbed playback and provider modules, and a simulated
+clock. They cover concurrent requests, stale replies, network refusal, timeouts,
+manual retries and duplicate reloads. They never change the real VPN.
+
+Field validation remains open. With the upstream playback hotfix installed,
+check ordinary viewing and one manual retry. Record the error class, automatic
+request count, readiness outcome and whether the video reaches playback.
+Keep addresses, session IDs, raw URLs, profile data and credentials private.

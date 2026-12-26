@@ -231,6 +231,57 @@ export function transportFor ({ platform = process.platform, env = process.env, 
 }
 
 /**
+ * Limits for automatic switches, so a block a new address cannot fix does not
+ * keep switching servers. A switch the user asks for is never limited.
+ */
+export class SwitchBudget {
+  constructor ({ perVideo = 1, perWindow = 4, windowMs = 15 * 60 * 1000, now = Date.now } = {}) {
+    this.perVideo = perVideo
+    this.perWindow = perWindow
+    this.windowMs = windowMs
+    this.now = now
+    this.recent = []
+  }
+
+  prune () {
+    const since = this.now() - this.windowMs
+    this.recent = this.recent.filter(item => item.at >= since)
+  }
+
+  /** @returns {{ ok: true } | { ok: false, reason: 'video' | 'app', count: number }} */
+  check (videoId) {
+    this.prune()
+    const forVideo = this.recent.filter(item => item.videoId === videoId).length
+    if (forVideo >= this.perVideo) return { ok: false, reason: 'video', count: forVideo }
+    if (this.recent.length >= this.perWindow) return { ok: false, reason: 'app', count: this.recent.length }
+    return { ok: true }
+  }
+
+  record (videoId) {
+    this.recent.push({ videoId, at: this.now() })
+  }
+}
+
+// Only an unredirected 204 confirms reachability. Stop immediately on an HTTP
+// error (including throttling). Retry only transport failures within the deadline.
+export async function waitForPlaybackNetwork (fetch, { now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  const until = now() + 20000
+  while (now() < until) {
+    try {
+      const signal = AbortSignal.timeout(Math.max(1, Math.min(4000, until - now())))
+      const response = await fetch('https://www.youtube.com/generate_204', {
+        method: 'HEAD', cache: 'no-store', redirect: 'manual', signal
+      })
+      return response.status === 204 && !response.redirected && now() <= until
+    } catch {
+      const remaining = until - now()
+      if (remaining > 0) await sleep(Math.min(1000, remaining))
+    }
+  }
+  return false
+}
+
+/**
  * The one switch for the whole app. A second request while one runs waits
  * for the same result, so two windows never stack switches.
  *
@@ -238,7 +289,7 @@ export function transportFor ({ platform = process.platform, env = process.env, 
  * (step: tunnel | network), switched, failed, no-answer.
  */
 export class ProtonSwitch {
-  constructor (transport, { afterSwitch = async () => {}, onChange = () => {}, onFinished = () => {}, now = Date.now } = {}) {
+  constructor (transport, { afterSwitch = async () => false, onChange = () => {}, onFinished = () => {}, now = Date.now } = {}) {
     this.transport = transport
     this.afterSwitch = afterSwitch
     this.onChange = onChange
@@ -246,6 +297,8 @@ export class ProtonSwitch {
     this.onFinished = onFinished
     this.now = now
     this.running = null
+    this.budget = new SwitchBudget({ now })
+    this.revision = 0
     this.state = { code: transport.kind === 'none' ? 'unsupported' : 'unknown' }
   }
 
@@ -256,28 +309,42 @@ export class ProtonSwitch {
   }
 
   async status () {
-    if (this.running) return { ...this.state }
+    if (this.running) return { code: 'switching' }
+    const revision = this.revision
     const found = await this.transport.status()
-    if (this.running) return { ...this.state }
+    if (this.running) return { code: 'switching' }
+    if (revision !== this.revision) return { code: 'busy' }
     if (found.unsupported) return this.set({ code: 'unsupported' })
     if (!found.available) return this.set({ code: 'unavailable' })
     if (found.busy) return this.set({ code: 'busy' })
-    return this.set({ code: 'ready', connected: found.connected ?? null, server: found.server ?? '' })
+    return this.set({ code: 'ready', revision, connected: found.connected ?? null, server: found.server ?? '' })
   }
 
-  /** @param {{ automatic?: boolean }} [options] how the first caller asked; later callers join */
-  quickSwitch ({ automatic = false } = {}) {
-    if (!this.running) {
-      const started = this.now()
-      this.running = this.runSwitch()
-        .then(async state => {
-          try {
-            await this.onFinished(state, { automatic, ms: this.now() - started })
-          } catch {}
-          return state
-        })
-        .finally(() => { this.running = null })
+  // A status reply is only a snapshot. Never turn a late join or a stale
+  // automatic request into a second switch after another window finished.
+  quickSwitch ({ automatic = false, videoId, revision, joinOnly = false } = {}) {
+    if (this.running) return this.running
+    if (joinOnly || (automatic && revision !== this.revision)) {
+      return Promise.resolve({ code: 'busy' })
     }
+    if (automatic) {
+      if (typeof videoId !== 'string' || !videoId) return Promise.resolve({ code: 'invalid_action' })
+      const budget = this.budget.check(videoId)
+      if (!budget.ok) {
+        return Promise.resolve({ code: budget.reason === 'video' ? 'paused-video' : 'paused', count: budget.count })
+      }
+      this.budget.record(videoId)
+    }
+    this.revision++
+    const started = this.now()
+    this.running = this.runSwitch()
+      .then(async state => {
+        try {
+          await this.onFinished(state, { automatic, ms: this.now() - started })
+        } catch {}
+        return state
+      })
+      .finally(() => { this.running = null })
     return this.running
   }
 
@@ -295,11 +362,10 @@ export class ProtonSwitch {
     }
     if (!reply.switched) return this.set({ code: 'failed', message: reply.message })
     this.set({ code: 'switching', step: 'network', server: reply.server })
+    let networkReady = false
     try {
-      await this.afterSwitch()
-    } catch {
-      // The tunnel is up; a slow first request is not a reason to stop.
-    }
-    return this.set({ code: 'switched', server: reply.server, message: reply.message })
+      networkReady = await this.afterSwitch() === true
+    } catch {}
+    return this.set({ code: 'switched', server: reply.server, message: reply.message, networkReady })
   }
 }

@@ -65,10 +65,13 @@ const message = computed(() => {
     case 'network': return server ? t('ProtonSwitch.CheckingNetwork', { server }) : t('ProtonSwitch.CheckingNetworkNoServer')
     case 'replaying': return server ? t('ProtonSwitch.Replaying', { server }) : t('ProtonSwitch.ReplayingNoServer')
     case 'failed': return t('ProtonSwitch.Failed', { message: detail || t('ProtonSwitch.NoReason') })
+    case 'stream-403': return t('ProtonSwitch.StreamDenied')
+    case 'rate-limit': return t('ProtonSwitch.RateLimit')
+    case 'network-unready': return t('ProtonSwitch.NetworkUnready')
     case 'no-answer': return t('ProtonSwitch.NoAnswer')
     case 'busy': return t('ProtonSwitch.Busy')
     case 'unavailable': return t('ProtonSwitch.Unavailable')
-    case 'paused-video': return t('ProtonSwitch.PausedVideo', { count })
+    case 'paused-video': return t('ProtonSwitch.PausedVideo')
     case 'paused': return t('ProtonSwitch.Paused', { count })
     default: return ''
   }
@@ -98,6 +101,9 @@ const actions = computed(() => {
         { event: 'switch', label: t('ProtonSwitch.SwitchAgain'), primary: true },
         { event: 'reload', label: t('ProtonSwitch.ReloadVideo') }
       ]
+    case 'stream-403':
+    case 'rate-limit':
+    case 'network-unready':
     case 'no-answer':
       return [{ event: 'reload', label: t('ProtonSwitch.ReloadVideo'), primary: true }]
     case 'busy':

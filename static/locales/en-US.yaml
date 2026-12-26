@@ -1387,7 +1387,7 @@ LibraryImport:
   Unsupported: Unsupported entries omitted
 ProtonSwitch:
   Title: Proton VPN switching
-  Description: When YouTube blocks the address this computer plays from, DD FreeTube can ask the Proton VPN app on this computer to switch to another favorite server, wait until the new connection is up, and continue the video where it stopped. The Proton VPN app chooses the server.
+  Description: When YouTube shows a bot check, DD FreeTube can ask the Proton VPN app to switch servers once for this video. A stream error alone never changes the VPN.
   Mode: On a YouTube block
   ModeAutomatic: Switch automatically
   ModeAsk: Ask me first
@@ -1405,7 +1405,10 @@ ProtonSwitch:
   StatusBusy: The Proton VPN app is busy with another request.
   SwitchNow: Switch server now
   Checking: Checking for the Proton VPN app…
-  Ask: YouTube blocked this video stream from the current VPN address.
+  Ask: YouTube requested a bot check for this video.
+  StreamDenied: YouTube refused the stream. Try reloading the video.
+  RateLimit: YouTube is limiting requests. Wait before reloading.
+  NetworkUnready: The VPN switched but the YouTube connection check failed. Wait before reloading.
   AskQuestion: Switch to another favorite Proton VPN server and continue the video?
   Switching: The Proton VPN app is switching to another favorite server. The video continues when the new connection is up.
   CheckingNetwork: Connected to {server}. Checking the connection…
@@ -1417,7 +1420,7 @@ ProtonSwitch:
   NoAnswer: The Proton VPN app did not answer within 10 minutes. The switch may still finish.
   Busy: The Proton VPN app is busy with another request.
   Unavailable: The Proton VPN app is not running on this computer, so DD FreeTube cannot change the address.
-  PausedVideo: Automatic switching stopped for this video after {count} switches did not fix it.
+  PausedVideo: DD FreeTube already tried switching once for this video in the last 15 minutes.
   Paused: Automatic switching is paused after {count} switches in 15 minutes.
   SwitchAndContinue: Switch and continue
   NotNow: Not now
