@@ -16,8 +16,8 @@
     "command": "pnpm install --lockfile-only --ignore-scripts"
   },
   "pin": {
-    "tag": "v0.26.0-beta",
-    "commit": "b23886b04d09fd0ee82f088a0d4075deb1785c3f"
+    "tag": "v0.26.1-beta",
+    "commit": "2d14d62e9ed8c3f6cb5935fbbccdc1aaf147378c"
   },
   "youtubeWatch": {
     "handled": [
@@ -40,6 +40,14 @@
       {
         "commit": "02a19b01",
         "note": "SABR reload toast timing only: waits for the next upstream release"
+      },
+      {
+        "commit": "b9c6381fe3ef0b177e2d482f127edd8ffc22491c",
+        "note": "Included as ea40bab37 in FreeTube v0.26.1-beta (#58)"
+      },
+      {
+        "commit": "b6de8d21be71b9fd64229201547997ddca6ef823",
+        "note": "Included as 712348d85 in FreeTube v0.26.1-beta (#58)"
       }
     ]
   }
