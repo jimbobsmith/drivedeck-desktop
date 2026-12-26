@@ -7,7 +7,7 @@
 // It uses a fresh profile in the output directory, keeps the browser sandbox
 // on, and writes screenshots plus report.json there. A YouTube block cannot be
 // produced on purpose, so the check calls the Watch page's block handler, the
-// same one the bot check and the 403/429 stream errors call, and then watches
+// same one the explicit bot check calls, and then watches
 // the page: status, the mock switch, and the replay.
 
 const fs = require('node:fs')

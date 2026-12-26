@@ -1,13 +1,10 @@
 import { app, BrowserWindow, ipcMain, net, session } from 'electron'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
-import { ProtonSwitch, transportFor } from './proton-switch.mjs'
+import { ProtonSwitch, transportFor, waitForPlaybackNetwork } from './proton-switch.mjs'
 import { resetYoutubeIdentity } from './youtube-identity.mjs'
 import { fileStore, IdentityLog, shortHash } from './youtube-identity-log.mjs'
 import { clearPoTokenSession } from './poTokenGenerator.js'
-
-const NETWORK_CHECK_URL = 'https://www.youtube.com/generate_204'
-const NETWORK_CHECK_MS = 20000
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -39,16 +36,7 @@ async function settleNetwork (log) {
   }
   // The renderer holds one long-lived session of its own (search suggestions).
   broadcast('dd-youtube-identity-reset')
-  const until = Date.now() + NETWORK_CHECK_MS
-  while (Date.now() < until) {
-    try {
-      // Each try is short: a request stuck on the old route must not hold the replay.
-      const signal = AbortSignal.timeout(Math.max(1, Math.min(4000, until - Date.now())))
-      const response = await net.fetch(NETWORK_CHECK_URL, { method: 'HEAD', cache: 'no-store', signal })
-      if (response.status > 0) return
-    } catch {}
-    await delay(1000)
-  }
+  return waitForPlaybackNetwork((url, options) => net.fetch(url, options))
 }
 
 // What the renderer may add to the history. The raw visitor id is hashed
@@ -93,7 +81,14 @@ export function installProtonSwitch (allowed) {
   ipcMain.handle('dd-proton-switch', async (event, action, options) => {
     if (!fromApp(event)) return { code: 'unauthorized' }
     if (action === 'status') return controller.status()
-    if (action === 'switch') return controller.quickSwitch({ automatic: options?.automatic === true })
+    if (action === 'join') return controller.quickSwitch({ joinOnly: true })
+    if (action === 'switch') {
+      return controller.quickSwitch({
+        automatic: options?.automatic === true,
+        videoId: options?.videoId,
+        revision: options?.revision
+      })
+    }
     return { code: 'invalid_action' }
   })
   ipcMain.handle('dd-identity-log', async (event, action, input) => {

@@ -45,10 +45,7 @@ import {
 import { sortCaptions } from '../../helpers/player/utils'
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser'
 import { useI18n } from 'vue-i18n'
-import { blockFromPlayability, blockFromStreamError, blockWithoutWatchPage, decide, exitIpFromStreamingData, SwitchBudget } from '../../helpers/proton-block.mjs'
-
-// Automatic Proton VPN switches made from this window, across videos.
-const protonSwitchBudget = new SwitchBudget()
+import { blockFromPlayability, blockWithoutWatchPage, decide, exitIpFromStreamingData, streamFailureKind } from '../../helpers/proton-block.mjs'
 
 /**
  * @typedef {{
@@ -88,6 +85,7 @@ export default defineComponent({
     ProtonSwitchPanel
   },
   beforeRouteLeave: async function (to, from, next) {
+    this.protonSwitchRun++
     this.handleRouteChange()
     window.removeEventListener('beforeunload', this.handleWatchProgressAutoSave)
     document.removeEventListener('keydown', this.resetAutoplayInterruptionTimeout)
@@ -188,6 +186,7 @@ export default defineComponent({
       /** What the Proton VPN switch for a blocked stream is doing, or null. */
       protonSwitch: null,
       protonSwitchRun: 0,
+      replayPending: false,
       /** Visitor id, proof-of-origin and exit address of this load, for the YouTube identity history. */
       identityInfo: null,
       /** The last position seen, to add up how long has actually played. */
@@ -390,10 +389,14 @@ export default defineComponent({
   },
   methods: {
     async reloadView() {
+      // Ignore old replies as soon as navigation starts, even during teardown.
+      const run = ++this.protonSwitchRun
       await this.handleRouteChange()
+      if (run !== this.protonSwitchRun) return
 
       if (this.$refs.player) {
         await this.destroyPlayer()
+        if (run !== this.protonSwitchRun) return
       }
 
       // react to route changes...
@@ -462,7 +465,6 @@ export default defineComponent({
       this.errorMessage = null
       this.customErrorIcon = null
       this.protonSwitch = null
-      this.protonSwitchRun++
       this.identityInfo = null
       this.identityPlayFrom = null
       this.identityPlayedSeconds = 0
@@ -538,12 +540,14 @@ export default defineComponent({
     },
 
     getVideoInformationLocal: async function () {
+      const run = this.protonSwitchRun
       if (this.firstLoad) {
         this.isLoading = true
       }
 
       try {
         const videoInfo = await getLocalVideoInfo(this.videoId)
+        if (run !== this.protonSwitchRun) return
         const { info: result, poToken, clientInfo, adEndTimeUnixMs, contentDisclosures } = videoInfo
         this.identityInfo = { ...videoInfo.identity, ip: exitIpFromStreamingData(result.streaming_data) }
         this.identityPlayFrom = null
@@ -559,6 +563,14 @@ export default defineComponent({
           // Private videos cannot be played in FreeTube, as they require to be logged as the owner of the video
           // so there is no point continuing or trying any other backends as it will always fail
           this.errorMessage = this.t('Video.Private')
+          this.thumbnail = this.getUnavailableVideoThumbnail()
+          this.isLoading = false
+          this.updateTitle()
+          return
+        }
+
+        if (!result.primary_info && playabilityStatus.reason === 'Please sign in') {
+          this.errorMessage = playabilityStatus.reason
           this.thumbnail = this.getUnavailableVideoThumbnail()
           this.isLoading = false
           this.updateTitle()
@@ -735,9 +747,6 @@ export default defineComponent({
         this.videoChaptersKind = chaptersKind
         this.hlsAudioMetadata = []
 
-        // The apostrophe is intentionally that one (char code 8217), because that is the one YouTube uses
-        const BOT_MESSAGE = 'Sign in to confirm you’re not a bot'
-
         const isDrmProtected = result.streaming_data?.adaptive_formats.some(format => format.drm_families || format.drm_track_type)
 
         if (playabilityStatus.status === 'UNPLAYABLE' || playabilityStatus.status === 'LOGIN_REQUIRED' || isDrmProtected) {
@@ -767,7 +776,7 @@ export default defineComponent({
 
           let errorText
 
-          if (playabilityStatus.reason === BOT_MESSAGE || playabilityStatus.reason === 'Please sign in') {
+          if (blockFromPlayability(playabilityStatus)) {
             errorText = this.t('Video.IP block')
           } else {
             errorText = `[${playabilityStatus.status}] ${playabilityStatus.reason}`
@@ -983,7 +992,9 @@ export default defineComponent({
               result.streaming_data.adaptive_formats[0]?.signature_cipher ||
               result.streaming_data.adaptive_formats[0]?.cipher
             ) {
-              this.manifestSrc = await this.createLocalDashManifest(result)
+              const manifest = await this.createLocalDashManifest(result)
+              if (run !== this.protonSwitchRun) return
+              this.manifestSrc = manifest
               this.manifestMimeType = MANIFEST_TYPE_DASH
             } else {
               this.manifestSrc = null
@@ -1004,6 +1015,7 @@ export default defineComponent({
         this.isLoading = false
         this.updateTitle()
       } catch (err) {
+        if (run !== this.protonSwitchRun) return
         console.error(err)
         if (this.backendPreference === 'local' && this.backendFallback && !err.toString().includes('private') && !err.toString().includes('unavailable')) {
           const errorMessage = this.t('Local API Error (Click to copy)')
@@ -1034,10 +1046,12 @@ export default defineComponent({
       if (!block) {
         return false
       }
+      const run = this.protonSwitchRun
       this.recordIdentityEvent('block', { kind: block })
       if (!await this.handleYoutubeBlock(block, 0)) {
         return false
       }
+      if (run !== this.protonSwitchRun) return true
       this.errorMessage = errorText
       this.isLoading = false
       this.updateTitle()
@@ -1052,8 +1066,10 @@ export default defineComponent({
         this.isLoading = true
       }
 
+      const run = this.protonSwitchRun
       invidiousGetVideoInformation(this.videoId)
         .then(async result => {
+          if (run !== this.protonSwitchRun) return
           if (result.error) {
             throw new Error(result.error)
           }
@@ -1221,6 +1237,7 @@ export default defineComponent({
           this.isLoading = false
         })
         .catch(err => {
+          if (run !== this.protonSwitchRun) return
           console.error(err)
           if (process.env.SUPPORTS_LOCAL_API && this.backendPreference === 'invidious' && this.backendFallback) {
             const errorMessage = this.t('Invidious API Error (Click to copy)')
@@ -1684,7 +1701,7 @@ export default defineComponent({
             this.handleWatchProgressAutoSaveWhenProgressEnabled()
 
             this.errorMessage = '[BAD_HTTP_STATUS: 429] Ratelimited'
-            this.handleStreamBlock(429, resumeAt)
+            this.handleStreamFailure(429, resumeAt)
             return
           case 403:
             this.handleWatchProgressAutoSaveWhenProgressEnabled()
@@ -1700,7 +1717,7 @@ export default defineComponent({
             } else {
               this.errorMessage = '[BAD_HTTP_STATUS: 403] Potential causes: IP block or streaming URL deciphering failed'
             }
-            this.handleStreamBlock(403, resumeAt)
+            this.handleStreamFailure(403, resumeAt)
             return
         }
       } else if (error.code === Code.VIDEO_ERROR) {
@@ -2069,54 +2086,28 @@ export default defineComponent({
       this.startNextVideoInPip = uiState.startNextVideoInPip
     },
 
-    async saveWatchProgressForReload() {
-      const timestamp = this.getTimestamp()
-      if (timestamp > 0) {
-        // Reload at the middle should restart at current timestamp
-        try {
-          await this.$router.replace({
-            path: this.$route.path,
-            query: { ...this.$route.query, oneTimeTimestamp: timestamp },
-          })
-        } catch (failure) {
-          if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
-            // Already on route with same timestamp, allow reloadView to run instead
-          } else {
-            throw failure
-          }
-        }
-      }
-    },
-
-    handleStreamBlock: function (httpStatus, resumeAt) {
-      // Only called once an expired watch session has been ruled out.
-      // A local load always streams from this computer (the proxy setting is
-      // for Invidious); an Invidious load does unless it proxies.
-      const kind = blockFromStreamError({ httpStatus, expired: false, streamsFromThisComputer: !!this.identityInfo || !this.proxyVideos })
-      if (kind) {
-        if (this.identityInfo) {
-          // Only this computer's own local loads go into its history.
-          this.recordIdentityEvent('block', { kind })
-        }
-        this.handleYoutubeBlock(kind, resumeAt)
-      }
+    handleStreamFailure: function (httpStatus, resumeAt) {
+      if (!process.env.IS_ELECTRON || this.protonSwitchMode === 'off' || this.protonSwitch) return
+      // A 403 is ambiguous. A 429 asks us to wait. Neither authorizes a
+      // connection change or belongs in the address block history.
+      const phase = streamFailureKind({ httpStatus, expired: false, streamsFromThisComputer: !!this.identityInfo || !this.proxyVideos })
+      if (phase) this.protonSwitch = { phase, resumeAt }
     },
 
     /**
-     * YouTube refused this computer's address. Depending on the setting, ask
-     * the Proton VPN app for a new one now, or ask the user first.
+     * Only an explicit playability block is eligible for Proton handling.
      * @param {string} kind
      * @param {number} resumeAt seconds to continue from, 0 for the saved position
      * @returns {Promise<boolean>} true when the block stays on screen (switching
      *   or asking), false when the page should go on as before
      */
     handleYoutubeBlock: async function (kind, resumeAt) {
-      if (!process.env.IS_ELECTRON || this.protonSwitchMode === 'off') {
+      if (kind !== 'ip-block' || !process.env.IS_ELECTRON || this.protonSwitchMode === 'off') {
         return false
       }
 
+      if (this.protonSwitch) return true
       const run = this.protonSwitchRun
-      const videoId = this.videoId
       this.protonSwitch = { phase: 'checking', kind, resumeAt }
 
       let proton
@@ -2125,24 +2116,19 @@ export default defineComponent({
       } catch {
         proton = { code: 'unavailable' }
       }
-      if (run !== this.protonSwitchRun) {
-        return false
-      }
+      if (run !== this.protonSwitchRun) return true
 
-      const budget = protonSwitchBudget.check(videoId)
-      const next = decide({ mode: this.protonSwitchMode, protonCode: proton.code, budget })
+      const next = decide({ mode: this.protonSwitchMode, protonCode: proton.code })
       switch (next) {
         case 'none':
           this.protonSwitch = null
           return false
+        case 'join':
         case 'switch':
-          this.startProtonSwitch({ automatic: proton.code !== 'switching' })
+          this.startProtonSwitch({ automatic: next === 'switch', joinOnly: next === 'join', revision: proton.revision })
           return true
         case 'ask':
           this.protonSwitch = { phase: 'ask', kind, resumeAt }
-          return true
-        case 'paused':
-          this.protonSwitch = { phase: budget.reason === 'video' ? 'paused-video' : 'paused', count: budget.count, kind, resumeAt }
           return true
         default:
           // unavailable or busy: say so, and let the page fall back as usual
@@ -2151,18 +2137,17 @@ export default defineComponent({
       }
     },
 
-    startProtonSwitch: async function ({ automatic = false } = {}) {
+    startProtonSwitch: async function ({ automatic = false, joinOnly = false, revision } = {}) {
+      if (this.protonSwitch?.kind !== 'ip-block' || this.protonSwitchMode === 'off' ||
+          ['switching', 'network', 'replaying'].includes(this.protonSwitch.phase)) return
       const run = this.protonSwitchRun
       const kind = this.protonSwitch?.kind
       const resumeAt = this.protonSwitch?.resumeAt ?? 0
-      if (automatic) {
-        protonSwitchBudget.record(this.videoId)
-      }
       this.protonSwitch = { phase: 'switching', kind, resumeAt }
 
       let result
       try {
-        result = await window.ftElectron.protonSwitch('switch', { automatic })
+        result = await window.ftElectron.protonSwitch(joinOnly ? 'join' : 'switch', { automatic, videoId: this.videoId, revision })
       } catch (error) {
         result = { code: 'failed', message: error?.message ?? String(error) }
       }
@@ -2173,11 +2158,15 @@ export default defineComponent({
 
       switch (result.code) {
         case 'switched': {
+          if (result.networkReady !== true) {
+            this.protonSwitch = { phase: 'network-unready', kind, resumeAt }
+            break
+          }
           this.protonSwitch = { phase: 'replaying', server: result.server, kind, resumeAt }
           showToast(result.server
             ? this.t('ProtonSwitch.Replaying', { server: result.server })
             : this.t('ProtonSwitch.ReplayingNoServer'))
-          await this.replayAfterSwitch(resumeAt)
+          await this.replayAt(resumeAt)
           break
         }
         case 'unsupported':
@@ -2185,7 +2174,7 @@ export default defineComponent({
           this.protonSwitch = null
           break
         default:
-          this.protonSwitch = { phase: result.code, message: result.message, kind, resumeAt }
+          this.protonSwitch = { phase: result.code, message: result.message, count: result.count, kind, resumeAt }
       }
     },
 
@@ -2201,22 +2190,23 @@ export default defineComponent({
       }
     },
 
-    replayAfterSwitch: async function (resumeAt) {
-      if (resumeAt > 0 && resumeAt !== this.oneTimeTimestamp) {
-        try {
-          // The route watcher reloads the video from there.
-          await this.$router.replace({
+    replayAt: async function (resumeAt) {
+      if (this.replayPending) return
+      this.replayPending = true
+      try {
+        if (resumeAt > 0) {
+          // Vue Router resolves duplicate/cancelled navigation with a failure.
+          // A changed route already reloads through the watcher.
+          const failure = await this.$router.replace({
             path: this.$route.path,
             query: { ...this.$route.query, oneTimeTimestamp: resumeAt },
           })
-          return
-        } catch (failure) {
-          if (!isNavigationFailure(failure, NavigationFailureType.duplicated)) {
-            throw failure
-          }
+          if (!isNavigationFailure(failure, NavigationFailureType.duplicated)) return
         }
+        await this.reloadView()
+      } finally {
+        this.replayPending = false
       }
-      await this.reloadView()
     },
 
     /**
@@ -2268,22 +2258,24 @@ export default defineComponent({
     },
 
     onProtonSwitchRecheck: function () {
-      this.handleYoutubeBlock(this.protonSwitch?.kind, this.protonSwitch?.resumeAt ?? 0)
+      const state = this.protonSwitch
+      if (!['unavailable', 'busy'].includes(state?.phase)) return
+      this.protonSwitch = null
+      this.handleYoutubeBlock(state.kind, state.resumeAt)
     },
 
     onProtonSwitchReload: function () {
-      this.replayAfterSwitch(this.protonSwitch?.resumeAt ?? 0)
+      this.replayAt(this.protonSwitch?.resumeAt ?? 0)
     },
 
     onManualReloadRequested: throttle(async function () {
-      await this.saveWatchProgressForReload()
-      await this.reloadView()
+      await this.replayAt(this.getTimestamp())
     }, 1000),
 
     async onSabrReloadRequested() {
+      if (this.isLoading || this.errorMessage || this.protonSwitch || this.replayPending) return
       showToast('Reloading player according to SABR request')
-      await this.saveWatchProgressForReload()
-      await this.reloadView()
+      await this.replayAt(this.getTimestamp())
     },
 
     ...mapActions([

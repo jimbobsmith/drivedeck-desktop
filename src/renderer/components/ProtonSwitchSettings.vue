@@ -49,7 +49,9 @@ const statusText = computed(() => {
       if (connected === false) return t('ProtonSwitch.StatusDisconnected')
       return t('ProtonSwitch.StatusReady')
     case 'switching': return t('ProtonSwitch.StatusSwitching')
-    case 'switched': return server ? t('ProtonSwitch.StatusSwitched', { server }) : t('ProtonSwitch.StatusReady')
+    case 'switched':
+      if (state.value.networkReady !== true) return t('ProtonSwitch.NetworkUnready')
+      return server ? t('ProtonSwitch.StatusSwitched', { server }) : t('ProtonSwitch.StatusReady')
     case 'failed': return t('ProtonSwitch.StatusFailed', { message: message || t('ProtonSwitch.NoReason') })
     case 'no-answer': return t('ProtonSwitch.StatusNoAnswer')
     case 'busy': return t('ProtonSwitch.StatusBusy')
