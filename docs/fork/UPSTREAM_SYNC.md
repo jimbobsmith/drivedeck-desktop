@@ -47,3 +47,21 @@ Contents, Pull requests, Issues and Workflows, all read/write; Workflows is need
 bring in upstream workflow files and GitHub rejects such a push without it), enable Actions to create pull
 requests (Settings -> Actions -> General), and if the repository is a GitHub fork enable scheduled workflows
 in the Actions tab.
+
+## FreeTube v0.26.1-beta maintenance release
+
+[Issue #58](https://github.com/jimbobsmith/drivedeck-desktop/issues/58) tracks
+the [upstream maintenance release](https://github.com/FreeTubeApp/FreeTube/releases/tag/v0.26.1-beta)
+at `2d14d62e9ed8c3f6cb5935fbbccdc1aaf147378c`. It covers frequent 403 errors,
+player reloads and some Shorts missing channel information. The release branch
+contains the fixes from development under different commit IDs, recorded in
+`youtubeWatch.handled`. The only merge conflict was the upstream package
+version. DD keeps its existing version, package name and lockfile.
+
+A stream can return 403 for client reasons, even when the VPN connection is
+healthy. Test the updated client with automatic switching off first, using
+public content and an isolated profile. Check that ordinary playback and seeks
+work, then compare behavior with the preferred setting. Record counts and
+outcomes only. No provider response, playback URLs or address history belong
+in evidence. See [#60](https://github.com/jimbobsmith/drivedeck-desktop/issues/60)
+for the separate switch policy and recovery checks.
