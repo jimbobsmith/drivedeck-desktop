@@ -179,6 +179,11 @@ Channels:
   Count: '{number} channel(s) found.'
   Empty: Your channel list is currently empty.
   Unsubscribe Prompt: Are you sure you want to unsubscribe from "{channelName}"?
+BrowseHome:
+  All: All
+  Refresh: Refresh
+  Empty: No videos loaded. Try refreshing or search for a video.
+  Hidden: Discovery is hidden. Search or open your subscriptions or history.
 Trending:
   Trending: Trending
   Gaming: Gaming

@@ -657,3 +657,4 @@ async function getClip(clipId) {
 
 <style src="./themes.css" />
 <style scoped src="./App.css" />
+<style src="./browse.css" />

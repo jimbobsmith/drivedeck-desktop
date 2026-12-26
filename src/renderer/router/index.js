@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import Home from '../views/Home.vue'
 import Subscriptions from '../views/Subscriptions/Subscriptions.vue'
 import SubscribedChannels from '../views/SubscribedChannels/SubscribedChannels.vue'
 import ProfileSettings from '../views/ProfileSettings/ProfileSettings.vue'
@@ -25,6 +26,12 @@ const router = createRouter({
         title: 'Subscriptions'
       },
       component: Subscriptions
+    },
+    {
+      path: '/home',
+      name: 'home',
+      meta: { title: 'Home' },
+      component: Home
     },
     {
       path: '/subscriptions',

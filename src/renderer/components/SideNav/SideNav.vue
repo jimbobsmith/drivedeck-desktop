@@ -9,7 +9,28 @@
       :class="applyHiddenLabels"
     >
       <router-link
-        class="navOption topNavOption mobileShow "
+        class="navOption topNavOption mobileShow"
+        to="/home"
+        :aria-label="$t('Channel.Home.Home')"
+        :title="$t('Channel.Home.Home')"
+      >
+        <div
+          class="thumbnailContainer"
+        >
+          <FontAwesomeIcon
+            :icon="['fas', 'house']"
+            class="navIcon"
+            :class="applyNavIconExpand"
+          />
+        </div>
+        <p
+          class="navLabel"
+        >
+          {{ $t("Channel.Home.Home") }}
+        </p>
+      </router-link>
+      <router-link
+        class="navOption mobileShow"
         role="button"
         to="/subscriptions"
         :title="$t('Subscriptions.Subscriptions')"
@@ -116,7 +137,6 @@
           {{ $t("Playlists") }}
         </p>
       </router-link>
-      <SideNavMoreOptions />
       <router-link
         class="navOption mobileShow"
         role="button"
@@ -138,6 +158,7 @@
           {{ $t("History.History") }}
         </p>
       </router-link>
+      <SideNavMoreOptions />
       <hr>
       <router-link
         class="navOption mobileShow smallMobileOnlyHidden"
